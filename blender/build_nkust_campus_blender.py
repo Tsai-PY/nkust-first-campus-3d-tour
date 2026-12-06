@@ -107,11 +107,30 @@ def build_dem_terrain(dem: dict, bounds: dict, col):
                 verts_grid[r + 1][c + 1],
                 verts_grid[r + 1][c],
             ))
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    for face in bm.faces:
+        for loop in face.loops:
+            vx, vy = loop.vert.co.x, loop.vert.co.y
+            u = (vx - (-830.0)) / 2000.0
+            v = 1.0 - ((-vy) - (-625.0)) / 1350.0
+            loop[uv_layer].uv = (u, v)
     bm.to_mesh(mesh)
     bm.free()
 
     obj = bpy.data.objects.new("NKUST_DEM_Terrain", mesh)
-    obj.data.materials.append(make_material("Terrain_Grass", (0.36, 0.56, 0.30, 1.0), 0.9))
+    sat_path = ROOT / "assets" / "maps" / "nkust_satellite.jpg"
+    if sat_path.exists():
+        mat = bpy.data.materials.new(name="Terrain_Google_Satellite")
+        mat.use_nodes = True
+        nt = mat.node_tree
+        bsdf = nt.nodes.get("Principled BSDF")
+        tex_node = nt.nodes.new("ShaderNodeTexImage")
+        tex_node.image = bpy.data.images.load(str(sat_path))
+        nt.links.new(tex_node.outputs["Color"], bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = 0.9
+        obj.data.materials.append(mat)
+    else:
+        obj.data.materials.append(make_material("Terrain_Grass", (0.36, 0.56, 0.30, 1.0), 0.9))
     col.objects.link(obj)
 
 

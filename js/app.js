@@ -53,6 +53,7 @@
   // 3. Build 3D GIS Campus Scene
   const builder = new window.CampusSceneBuilder(scene);
   builder.buildAll();
+  builder.setSatelliteOverlay(true);
 
   // State
   let currentMode = "orbit"; // 'orbit' | 'walk' | 'bike'
@@ -541,10 +542,15 @@
     });
   }
 
-  // 10. Interactive Mini-Map (2D Canvas)
+  // 10. Interactive Mini-Map (2D Canvas with Google Satellite Orthophoto)
   const mmCanvas = document.getElementById("minimap-canvas");
   const mmCtx = mmCanvas.getContext("2d");
   const MM_BOUNDS = { minX: -560, maxX: 980, minZ: -400, maxZ: 470 };
+  const SAT_BOUNDS = { minX: -830, maxX: 1170, minZ: -625, maxZ: 725 };
+  const mmSatImg = new Image();
+  let mmSatLoaded = false;
+  mmSatImg.onload = () => { mmSatLoaded = true; };
+  mmSatImg.src = "assets/maps/nkust_satellite.jpg";
 
   function worldToMM(x, z) {
     const u = (x - MM_BOUNDS.minX) / (MM_BOUNDS.maxX - MM_BOUNDS.minX);
@@ -557,6 +563,14 @@
     const h = mmCanvas.height;
     mmCtx.fillStyle = "#0f172a";
     mmCtx.fillRect(0, 0, w, h);
+
+    if (mmSatLoaded && builder.satelliteEnabled) {
+      const sx = ((MM_BOUNDS.minX - SAT_BOUNDS.minX) / (SAT_BOUNDS.maxX - SAT_BOUNDS.minX)) * mmSatImg.width;
+      const sy = ((MM_BOUNDS.minZ - SAT_BOUNDS.minZ) / (SAT_BOUNDS.maxZ - SAT_BOUNDS.minZ)) * mmSatImg.height;
+      const sw = ((MM_BOUNDS.maxX - MM_BOUNDS.minX) / (SAT_BOUNDS.maxX - SAT_BOUNDS.minX)) * mmSatImg.width;
+      const sh = ((MM_BOUNDS.maxZ - MM_BOUNDS.minZ) / (SAT_BOUNDS.maxZ - SAT_BOUNDS.minZ)) * mmSatImg.height;
+      mmCtx.drawImage(mmSatImg, sx, sy, sw, sh, 0, 0, w, h);
+    }
 
     // National Highway No. 1 line
     mmCtx.strokeStyle = "#475569";
@@ -682,6 +696,10 @@
   });
 
   // GIS Layer Checkboxes & DEM Exaggeration Slider
+  document.getElementById("lyr-satellite").addEventListener("change", (e) => {
+    builder.setSatelliteOverlay(e.target.checked);
+  });
+
   document.getElementById("dem-scale-slider").addEventListener("input", (e) => {
     const val = parseFloat(e.target.value);
     document.getElementById("dem-scale-val").textContent = `${val.toFixed(1)}x`;

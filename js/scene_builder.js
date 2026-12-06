@@ -38,6 +38,9 @@
       this.nightLights = [];
       this.windowMaterials = [];
       this.terrainMesh = null;
+      this.terrainMatSat = null;
+      this.terrainMatGreen = null;
+      this.satelliteEnabled = true;
       this.demAnchoredObjects = [];
     }
 
@@ -128,22 +131,53 @@
       geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
       geo.computeVertexNormals();
 
-      const mat = new THREE.MeshStandardMaterial({
+      const matGreen = new THREE.MeshStandardMaterial({
         vertexColors: true,
         roughness: 0.92,
         metalness: 0.02,
       });
 
-      this.terrainMesh = new THREE.Mesh(geo, mat);
+      const satTex = new THREE.TextureLoader().load("assets/maps/nkust_satellite.jpg");
+      satTex.anisotropy = 16;
+      satTex.minFilter = THREE.LinearMipmapLinearFilter;
+      satTex.magFilter = THREE.LinearFilter;
+
+      const matSat = new THREE.MeshStandardMaterial({
+        map: satTex,
+        color: 0xffffff,
+        roughness: 0.9,
+        metalness: 0.02,
+      });
+
+      this.terrainMatGreen = matGreen;
+      this.terrainMatSat = matSat;
+
+      this.terrainMesh = new THREE.Mesh(geo, matSat);
       this.terrainMesh.receiveShadow = true;
       this.groups.terrain.add(this.terrainMesh);
 
       // Subtle GIS coordinate grid overlay
       const grid = new THREE.GridHelper(2000, 40, 0x38bdf8, 0x1e293b);
       grid.position.set(offsetX, -0.3, offsetZ);
-      grid.material.opacity = 0.14;
+      grid.material.opacity = 0.12;
       grid.material.transparent = true;
       this.groups.terrain.add(grid);
+    }
+
+    setSatelliteOverlay(enabled) {
+      this.satelliteEnabled = enabled;
+      if (this.terrainMesh) {
+        this.terrainMesh.material = enabled ? this.terrainMatSat : this.terrainMatGreen;
+        this.terrainMesh.material.needsUpdate = true;
+      }
+      // When satellite orthophoto is active, keep flat road/court overlays subtle so real imagery shines through
+      this.groups.roads.children.forEach((child) => {
+        if (child.isMesh && child.material) {
+          child.material.transparent = true;
+          child.material.opacity = enabled ? 0.28 : 1.0;
+          child.material.needsUpdate = true;
+        }
+      });
     }
 
     updateDemScale(newScale) {
