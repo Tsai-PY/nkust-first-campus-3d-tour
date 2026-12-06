@@ -40,7 +40,11 @@
       this.terrainMesh = null;
       this.terrainMatSat = null;
       this.terrainMatGreen = null;
+      this.satTexture = null;
+      this.satRoofMat = null;
       this.satelliteEnabled = true;
+      this.buildingSatEnabled = true;
+      this.buildingMeshEntries = [];
       this.demAnchoredObjects = [];
     }
 
@@ -137,10 +141,20 @@
         metalness: 0.02,
       });
 
-      const satTex = new THREE.TextureLoader().load("assets/maps/nkust_satellite.jpg");
+      const satTex = new THREE.TextureLoader().load("assets/maps/nkust_satellite.jpg", (loadedTex) => {
+        this.applySatelliteWallTones(loadedTex.image);
+      });
       satTex.anisotropy = 16;
       satTex.minFilter = THREE.LinearMipmapLinearFilter;
       satTex.magFilter = THREE.LinearFilter;
+      this.satTexture = satTex;
+
+      this.satRoofMat = new THREE.MeshStandardMaterial({
+        map: satTex,
+        color: 0xffffff,
+        roughness: 0.72,
+        metalness: 0.05,
+      });
 
       const matSat = new THREE.MeshStandardMaterial({
         map: satTex,
@@ -177,6 +191,67 @@
           child.material.opacity = enabled ? 0.28 : 1.0;
           child.material.needsUpdate = true;
         }
+      });
+    }
+
+    /** Sample real Google Satellite image color at each building footprint to harmonize 3D walls */
+    applySatelliteWallTones(img) {
+      if (!img || !img.width || !img.height) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+
+      this.buildingMeshEntries.forEach((entry) => {
+        const cx = entry.data.centroid[0];
+        const cz = entry.data.centroid[1];
+        const u = Math.max(0.01, Math.min(0.99, (cx - (-830.0)) / 2000.0));
+        const v = Math.max(0.01, Math.min(0.99, (cz - (-625.0)) / 1350.0));
+        const px = Math.floor(u * img.width);
+        const py = Math.floor(v * img.height);
+
+        let r = 195, g = 188, b = 178;
+        try {
+          const patch = ctx.getImageData(Math.max(0, px - 4), Math.max(0, py - 4), 9, 9).data;
+          let sr = 0, sg = 0, sb = 0, cnt = 0;
+          for (let i = 0; i < patch.length; i += 4) {
+            sr += patch[i];
+            sg += patch[i + 1];
+            sb += patch[i + 2];
+            cnt++;
+          }
+          if (cnt > 0) {
+            // Blend sampled satellite tone with warm architectural concrete for natural daylight facade
+            r = Math.min(242, Math.round((sr / cnt) * 0.68 + 215 * 0.32));
+            g = Math.min(240, Math.round((sg / cnt) * 0.68 + 210 * 0.32));
+            b = Math.min(238, Math.round((sb / cnt) * 0.68 + 202 * 0.32));
+          }
+        } catch (e) {
+          // Ignore tainted canvas if opened directly via file:// without server
+        }
+        const hex = `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+        entry.satWallTexDay = this.createWindowTexture(hex, false);
+        entry.satWallTexNight = this.createWindowTexture(hex, true);
+        if (this.buildingSatEnabled) {
+          entry.wallMat.userData.dayTex = entry.satWallTexDay;
+          entry.wallMat.userData.nightTex = entry.satWallTexNight;
+          entry.wallMat.map = this.isNightMode ? entry.satWallTexNight : entry.satWallTexDay;
+          entry.wallMat.needsUpdate = true;
+        }
+      });
+    }
+
+    setBuildingSatelliteTexture(enabled) {
+      this.buildingSatEnabled = enabled;
+      this.buildingMeshEntries.forEach((entry) => {
+        entry.mesh.material = [enabled ? this.satRoofMat : entry.colorRoofMat, entry.wallMat];
+        const dayT = enabled && entry.satWallTexDay ? entry.satWallTexDay : entry.colorWallTexDay;
+        const nightT = enabled && entry.satWallTexNight ? entry.satWallTexNight : entry.colorWallTexNight;
+        entry.wallMat.userData.dayTex = dayT;
+        entry.wallMat.userData.nightTex = nightT;
+        entry.wallMat.map = this.isNightMode ? nightT : dayT;
+        entry.wallMat.needsUpdate = true;
       });
     }
 
@@ -298,6 +373,24 @@
         });
         extrudeGeo.rotateX(-Math.PI / 2);
 
+        // Project exact world-space Google Satellite UVs onto roof cap vertices (materialIndex === 0)
+        const posAttr = extrudeGeo.attributes.position;
+        const uvAttr = extrudeGeo.attributes.uv;
+        if (extrudeGeo.groups && uvAttr) {
+          extrudeGeo.groups.forEach((grp) => {
+            if (grp.materialIndex === 0) {
+              for (let i = grp.start; i < grp.start + grp.count; i++) {
+                const vx = posAttr.getX(i);
+                const vz = posAttr.getZ(i);
+                const u = (vx - (-830.0)) / 2000.0;
+                const v = 1.0 - (vz - (-625.0)) / 1350.0;
+                uvAttr.setXY(i, u, v);
+              }
+            }
+          });
+          uvAttr.needsUpdate = true;
+        }
+
         const wallTexDay = this.createWindowTexture(b.color || "#cbd5e1", false);
         const wallTexNight = this.createWindowTexture(b.color || "#cbd5e1", true);
 
@@ -315,7 +408,17 @@
           metalness: 0.05,
         });
 
-        const mesh = new THREE.Mesh(extrudeGeo, [roofMat, wallMat]);
+        const mesh = new THREE.Mesh(extrudeGeo, [this.buildingSatEnabled ? this.satRoofMat : roofMat, wallMat]);
+        this.buildingMeshEntries.push({
+          mesh,
+          data: b,
+          wallMat,
+          colorRoofMat: roofMat,
+          colorWallTexDay: wallTexDay,
+          colorWallTexNight: wallTexNight,
+          satWallTexDay: null,
+          satWallTexNight: null,
+        });
         const cx = b.centroid[0];
         const cz = b.centroid[1];
         const baseY = this.getTerrainY(cx, cz) - 0.8;
@@ -983,6 +1086,7 @@
     }
 
     setNightTextures(isNight) {
+      this.isNightMode = isNight;
       this.windowMaterials.forEach((m) => {
         m.map = isNight ? m.userData.nightTex : m.userData.dayTex;
         m.emissive = new THREE.Color(isNight ? 0x332211 : 0x000000);

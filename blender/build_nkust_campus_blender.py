@@ -134,7 +134,7 @@ def build_dem_terrain(dem: dict, bounds: dict, col):
     col.objects.link(obj)
 
 
-def build_extruded_polygon(name: str, polygon, base_z: float, height: float, mat, col):
+def build_extruded_polygon(name: str, polygon, base_z: float, height: float, mat, col, roof_mat=None):
     if len(polygon) < 3:
         return
     # Remove duplicate closing point
@@ -153,10 +153,22 @@ def build_extruded_polygon(name: str, polygon, base_z: float, height: float, mat
     except Exception:
         bm.free()
         return
+    # Project world-space Google Satellite UVs onto roof faces
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    for f in bm.faces:
+        if roof_mat is not None and f.normal.z > 0.5:
+            f.material_index = 1
+        for loop in f.loops:
+            vx, vy = loop.vert.co.x, loop.vert.co.y
+            u = (vx - (-830.0)) / 2000.0
+            v = 1.0 - ((-vy) - (-625.0)) / 1350.0
+            loop[uv_layer].uv = (u, v)
     bm.to_mesh(mesh)
     bm.free()
     obj = bpy.data.objects.new(name, mesh)
     obj.data.materials.append(mat)
+    if roof_mat is not None:
+        obj.data.materials.append(roof_mat)
     col.objects.link(obj)
 
 
@@ -178,13 +190,14 @@ def main():
     mat_east = make_material("Building_East", (0.86, 0.72, 0.68, 1.0), 0.6)
     mat_west = make_material("Building_West", (0.76, 0.78, 0.82, 1.0), 0.6)
     mat_water = make_material("Water_Pond", (0.12, 0.45, 0.68, 1.0), 0.15, 0.1)
+    mat_sat_roof = bpy.data.materials.get("Terrain_Google_Satellite")
 
     for idx, b in enumerate(gis.get("buildings", [])):
         cx, cz = b["centroid"]
         base_z = sample_dem(dem, bounds, cx, cz) - 0.5
         mat = mat_east if cx >= 0 else mat_west
         name = b.get("name") or f"OSM_Building_{b['osm_id']}_{idx}"
-        build_extruded_polygon(name, b["polygon"], base_z, b.get("height", 14.0), mat, col_bld)
+        build_extruded_polygon(name, b["polygon"], base_z, b.get("height", 14.0), mat, col_bld, roof_mat=mat_sat_roof)
 
     for idx, w in enumerate(gis.get("waters", [])):
         cx, cz = w["centroid"]

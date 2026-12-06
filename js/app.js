@@ -699,6 +699,9 @@
   document.getElementById("lyr-satellite").addEventListener("change", (e) => {
     builder.setSatelliteOverlay(e.target.checked);
   });
+  document.getElementById("lyr-bld-sat").addEventListener("change", (e) => {
+    builder.setBuildingSatelliteTexture(e.target.checked);
+  });
 
   document.getElementById("dem-scale-slider").addEventListener("input", (e) => {
     const val = parseFloat(e.target.value);
