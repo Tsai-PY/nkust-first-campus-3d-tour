@@ -1,0 +1,7 @@
+gis_pipeline/BlenderGIS-master/
+data/osm_raw.json
+.netlify/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

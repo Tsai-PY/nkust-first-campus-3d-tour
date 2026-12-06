@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>國立高雄科技大學（第一校區）BlenderGIS 立體校園導覽系統</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- Loading Overlay -->
+  <div id="loading-screen">
+    <div class="spinner"></div>
+    <h2 style="font-size:18px;font-weight:700;">正在載入高雄科大第一校區 3D GIS 場景…</h2>
+    <p style="font-size:12.5px;color:#94a3b8;">BlenderGIS UTM 投影・OpenStreetMap 建築・SRTM/Copernicus DEM 地形</p>
+  </div>
+
+  <!-- 3D WebGL Canvas -->
+  <div id="canvas-container"></div>
+
+  <!-- Top HUD -->
+  <header class="hud-header">
+    <div class="brand-card">
+      <div class="brand-logo">高科</div>
+      <div class="brand-title">
+        <h1>國立高雄科技大學・第一校區 3D 立體校園導覽</h1>
+        <p>NKUST First Campus — 東校區（燕巢大學路1號）✕ 大學橋 ✕ 西校區（楠梓卓越路2號）</p>
+      </div>
+      <div class="gis-badges">
+        <span class="badge">BlenderGIS UTM 51N</span>
+        <span class="badge teal">OSM Open Data</span>
+        <span class="badge amber">DEM 11m–28m</span>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="telemetry-pill" id="telemetry-pill" title="即時地理座標與海拔高程">
+        <span>座標 <strong id="tel-coord">22.7556°N, 120.3316°E</strong></span>
+        <span>高程 <strong id="tel-elev">18.5 m</strong></span>
+      </div>
+      <button class="icon-btn" id="btn-toggle-sidebar" title="收合／展開導覽面板">☰ 導覽面板</button>
+      <button class="icon-btn" id="btn-open-map" title="檢視官方第一校區散步地圖原圖">🗺️ 散步地圖原圖</button>
+    </div>
+  </header>
+
+  <!-- Left Collapsible Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <nav class="sidebar-tabs" aria-label="導覽功能分頁">
+      <button class="tab-btn active" data-tab="buildings">🏛️ 館舍</button>
+      <button class="tab-btn" data-tab="walking">🎨 14景點</button>
+      <button class="tab-btn" data-tab="routing">🧭 導航</button>
+      <button class="tab-btn" data-tab="gis">🗺️ GIS圖層</button>
+    </nav>
+
+    <div class="sidebar-body">
+      <!-- Tab 1: Buildings -->
+      <section class="tab-panel active" id="tab-buildings">
+        <input type="search" class="search-box" id="building-search" placeholder="搜尋大樓、學院、宿舍、停車場、創夢工場…" />
+        <div id="building-list"></div>
+      </section>
+
+      <!-- Tab 2: 14 Walking Map Landmarks -->
+      <section class="tab-panel" id="tab-walking">
+        <div style="padding:8px 10px;border-radius:10px;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.3);font-size:12px;line-height:1.55;margin-bottom:10px;color:#fef3c7;">
+          依據官方<strong>「第一校區散步地圖」</strong>建置 14 處特色地標與公共藝術，支援一鍵飛覽與步行自動導覽。
+        </div>
+        <button class="primary-btn" id="btn-start-14-tour" style="width:100%;margin-bottom:10px;">🐾 啟動 14 景點自動散步導覽</button>
+        <div id="walking-list"></div>
+      </section>
+
+      <!-- Tab 3: Smart Route Planner -->
+      <section class="tab-panel" id="tab-routing">
+        <div class="route-form">
+          <label for="route-from">起點 (Start)</label>
+          <select class="route-select" id="route-from"></select>
+
+          <label for="route-to">終點 (Destination)</label>
+          <select class="route-select" id="route-to"></select>
+
+          <div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:4px;">
+            <button class="primary-btn" id="btn-calc-route">🧭 規劃 3D 步行／鐵馬路線</button>
+            <button class="secondary-btn" id="btn-clear-route">清除</button>
+          </div>
+        </div>
+
+        <div class="route-summary" id="route-summary" style="display:none;"></div>
+
+        <div class="zone-heading" style="margin-top:14px;">⭐ 熱門推薦路線</div>
+        <div class="preset-grid" id="route-presets"></div>
+      </section>
+
+      <!-- Tab 4: BlenderGIS Layers & Lighting -->
+      <section class="tab-panel" id="tab-gis">
+        <div class="zone-heading">☀️ 天候與日照模式</div>
+        <div class="lighting-btns">
+          <button class="secondary-btn lighting-btn active" data-light="day">☀️ 日間</button>
+          <button class="secondary-btn lighting-btn" data-light="sunset">🌇 落陽坡夕陽</button>
+          <button class="secondary-btn lighting-btn" data-light="night">🌙 夜間燈景</button>
+        </div>
+
+        <div class="zone-heading">⛰️ BlenderGIS DEM 地形高程</div>
+        <div class="slider-group">
+          <label>
+            <span>地形垂直誇張倍數 (DEM Scale)</span>
+            <strong id="dem-scale-val">1.0x</strong>
+          </label>
+          <input type="range" id="dem-scale-slider" min="0" max="3" step="0.2" value="1" />
+        </div>
+
+        <div class="zone-heading">🗂️ 開放資料圖層切換</div>
+        <label class="layer-row"><span>🏢 校內建築 (OSM 實測輪廓)</span><input type="checkbox" id="lyr-campus" checked /></label>
+        <label class="layer-row"><span>🏙️ 校外周邊建物 (OSM Context)</span><input type="checkbox" id="lyr-context" checked /></label>
+        <label class="layer-row"><span>🏷️ 3D 建築與景點標籤</span><input type="checkbox" id="lyr-labels" checked /></label>
+        <label class="layer-row"><span>🎨 14 處散步地圖公共藝術</span><input type="checkbox" id="lyr-art" checked /></label>
+        <label class="layer-row"><span>🚗 國道一號即時模擬車流</span><input type="checkbox" id="lyr-traffic" checked /></label>
+        <label class="layer-row"><span>🅿️ 停車場與 YouBike 2.0 站點</span><input type="checkbox" id="lyr-poi" checked /></label>
+        <label class="layer-row"><span>🌳 校園植栽與垂榕道</span><input type="checkbox" id="lyr-trees" checked /></label>
+
+        <div style="margin-top:10px;padding:10px;border-radius:10px;background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.28);font-size:11.5px;line-height:1.55;color:#cbd5e1;">
+          <strong>BlenderGIS 整合說明：</strong><br />
+          本場景已由 <code>gis_pipeline/fetch_nkust_gis.py</code> 透過 BlenderGIS <code>core.proj.utm</code> 投影，並附帶 <code>blender/build_nkust_campus_blender.py</code> 供直接於 Blender 重建 `.blend` / `.glb` 模型。
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Right Info Card -->
+  <section class="info-card" id="info-card" aria-live="polite">
+    <div class="info-header">
+      <div>
+        <div class="info-title" id="info-title">建築名稱</div>
+        <div class="info-subtitle" id="info-subtitle">English Name</div>
+      </div>
+      <button class="close-btn" id="btn-close-info" aria-label="關閉資訊卡">×</button>
+    </div>
+    <p class="info-desc" id="info-desc"></p>
+    <div class="info-specs" id="info-specs"></div>
+    <div class="info-actions">
+      <button class="primary-btn" id="btn-info-fly">📍 拉近檢視</button>
+      <button class="secondary-btn" id="btn-info-route">🧭 導航至此</button>
+    </div>
+  </section>
+
+  <!-- Virtual D-Pad (Visible in Walk / Bike Mode) -->
+  <div class="dpad-overlay" id="dpad-overlay">
+    <div class="dpad-row">
+      <button class="dpad-btn" data-dir="forward" title="前進 (W/↑)">▲</button>
+    </div>
+    <div class="dpad-row">
+      <button class="dpad-btn" data-dir="left" title="左轉 (A/←)">◀</button>
+      <button class="dpad-btn" data-dir="backward" title="後退 (S/↓)">▼</button>
+      <button class="dpad-btn" data-dir="right" title="右轉 (D/→)">▶</button>
+    </div>
+    <div class="dpad-hint" id="dpad-hint">WASD / 方向鍵移動・拖曳環視</div>
+  </div>
+
+  <!-- Mini-Map Bottom Right -->
+  <div class="minimap-box">
+    <div class="minimap-header">
+      <span>🧭 校園平面迷你圖（點擊傳送）</span>
+      <span style="color:#38bdf8;">N ↑</span>
+    </div>
+    <canvas id="minimap-canvas" width="220" height="140"></canvas>
+  </div>
+
+  <!-- Bottom Mode & Quick-View Bar -->
+  <div class="bottom-bar" role="toolbar" aria-label="視角與移動模式">
+    <button class="mode-btn active" data-mode="orbit">🦅 空拍鳥瞰</button>
+    <button class="mode-btn" data-mode="walk">🚶 第一人稱漫步</button>
+    <button class="mode-btn" data-mode="bike">🚲 愛心鐵馬騎行</button>
+    <button class="mode-btn" id="btn-auto-tour">🐾 自動散步</button>
+    <div class="bar-divider"></div>
+    <button class="mode-btn" data-view="overview">🗺️ 全校總覽</button>
+    <button class="mode-btn" data-view="east">🏛️ 東校區</button>
+    <button class="mode-btn" data-view="bridge">🌉 大學橋</button>
+    <button class="mode-btn" data-view="west">🌿 西校區生態池</button>
+    <button class="mode-btn" data-view="maker">💡 創夢工場</button>
+  </div>
+
+  <!-- Native HTML Dialog for Official Walking Map Reference -->
+  <dialog class="map-dialog" id="map-dialog">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="font-size:16px;">🗺️ 國立高雄科技大學・第一校區散步地圖（官方參考原圖）</h3>
+      <button class="close-btn" id="btn-close-map-dialog" aria-label="關閉">×</button>
+    </div>
+    <img src="assets/maps/walking_map.jpg" alt="高雄科技大學第一校區散步地圖" />
+  </dialog>
+
+  <!-- Core Scripts (100% Local & Zero-CORS) -->
+  <script src="libs/three.min.js"></script>
+  <script src="libs/OrbitControls.js"></script>
+  <script src="libs/tween.umd.js"></script>
+  <script src="data/nkust_campus_bundle.js"></script>
+  <script src="js/scene_builder.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

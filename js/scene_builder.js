@@ -1,0 +1,964 @@
+/* NKUST First Campus 3D GIS Scene Builder
+ * Renders real BlenderGIS UTM-projected OpenStreetMap polygons, Copernicus/SRTM DEM terrain,
+ * National Highway No. 1 + University Bridge, 鴴池 + Wooden Boardwalk, 14 Public Arts & Landmarks.
+ */
+(function () {
+  "use strict";
+
+  const DATA = window.NKUST_CAMPUS_DATA;
+
+  class CampusSceneBuilder {
+    constructor(scene) {
+      this.scene = scene;
+      this.demScale = 1.0;
+      this.bounds = DATA.meta.local_bounds;
+      this.dem = DATA.dem;
+
+      this.groups = {
+        terrain: new THREE.Group(),
+        campus: new THREE.Group(),
+        context: new THREE.Group(),
+        roads: new THREE.Group(),
+        waterSports: new THREE.Group(),
+        art: new THREE.Group(),
+        poi: new THREE.Group(),
+        trees: new THREE.Group(),
+        labels: new THREE.Group(),
+        traffic: new THREE.Group(),
+        route: new THREE.Group(),
+      };
+
+      Object.values(this.groups).forEach((g) => this.scene.add(g));
+
+      this.clickableMeshes = [];
+      this.animatedCars = [];
+      this.fountainParticles = null;
+      this.waterMesh = null;
+      this.makerRing = null;
+      this.nightLights = [];
+      this.windowMaterials = [];
+      this.terrainMesh = null;
+      this.demAnchoredObjects = [];
+    }
+
+    /** Bilinear DEM height interpolation in meters above minimum campus elevation */
+    getRawElevation(x, z) {
+      const { cols, rows, elevations, min_elevation } = this.dem;
+      const b = this.bounds;
+      const u = Math.max(0, Math.min(1, (x - b.min_x) / Math.max(1, b.max_x - b.min_x)));
+      const v = Math.max(0, Math.min(1, (z - b.min_z) / Math.max(1, b.max_z - b.min_z)));
+      const fc = u * (cols - 1);
+      const fr = v * (rows - 1);
+      const c0 = Math.min(cols - 2, Math.floor(fc));
+      const r0 = Math.min(rows - 2, Math.floor(fr));
+      const dc = fc - c0;
+      const dr = fr - r0;
+      const e00 = elevations[r0 * cols + c0];
+      const e10 = elevations[r0 * cols + c0 + 1];
+      const e01 = elevations[(r0 + 1) * cols + c0];
+      const e11 = elevations[(r0 + 1) * cols + c0 + 1];
+      const e0 = e00 * (1 - dc) + e10 * dc;
+      const e1 = e01 * (1 - dc) + e11 * dc;
+      return e0 * (1 - dr) + e1 * dr;
+    }
+
+    getTerrainY(x, z) {
+      const raw = this.getRawElevation(x, z);
+      return (raw - this.dem.min_elevation) * 0.45 * this.demScale;
+    }
+
+    /** Convert local (x, z) back to approximate WGS84 (lat, lon) for live HUD telemetry */
+    localToLatLon(x, z) {
+      const o = DATA.meta.origin;
+      const lat = o.lat + (-z) / 110742.0;
+      const lon = o.lon + x / (111320.0 * Math.cos((o.lat * Math.PI) / 180));
+      return { lat, lon };
+    }
+
+    buildAll() {
+      this.buildTerrain();
+      this.buildRoadsAndBridge();
+      this.buildWaterAndSports();
+      this.buildBuildings();
+      this.buildWalkingLandmarksAndArt();
+      this.buildGatesAndPOIs();
+      this.buildTrees();
+      this.buildHighwayTraffic();
+    }
+
+    buildTerrain() {
+      const width = 2000;
+      const depth = 1350;
+      const segX = 96;
+      const segZ = 64;
+      const geo = new THREE.PlaneGeometry(width, depth, segX, segZ);
+      geo.rotateX(-Math.PI / 2);
+
+      // Center terrain over campus active extent (center approx X=170, Z=50)
+      const offsetX = 170;
+      const offsetZ = 50;
+      geo.translate(offsetX, 0, offsetZ);
+
+      const pos = geo.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+      const cLow = new THREE.Color("#4d7c4f");
+      const cMid = new THREE.Color("#5d8c52");
+      const cHigh = new THREE.Color("#709458");
+      const cPond = new THREE.Color("#3b6e5c");
+      const tmp = new THREE.Color();
+
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i);
+        const y = this.getTerrainY(x, z);
+        pos.setY(i, y);
+
+        const normH = Math.max(0, Math.min(1, (this.getRawElevation(x, z) - 11) / 17));
+        tmp.copy(cLow).lerp(cMid, Math.min(1, normH * 1.4));
+        if (normH > 0.55) tmp.lerp(cHigh, (normH - 0.55) * 1.5);
+
+        // Subtle tint near 鴴池
+        const dPond = Math.hypot(x - (-7), z - 239);
+        if (dPond < 95) tmp.lerp(cPond, (1 - dPond / 95) * 0.45);
+
+        colors[i * 3] = tmp.r;
+        colors[i * 3 + 1] = tmp.g;
+        colors[i * 3 + 2] = tmp.b;
+      }
+      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+
+      const mat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.92,
+        metalness: 0.02,
+      });
+
+      this.terrainMesh = new THREE.Mesh(geo, mat);
+      this.terrainMesh.receiveShadow = true;
+      this.groups.terrain.add(this.terrainMesh);
+
+      // Subtle GIS coordinate grid overlay
+      const grid = new THREE.GridHelper(2000, 40, 0x38bdf8, 0x1e293b);
+      grid.position.set(offsetX, -0.3, offsetZ);
+      grid.material.opacity = 0.14;
+      grid.material.transparent = true;
+      this.groups.terrain.add(grid);
+    }
+
+    updateDemScale(newScale) {
+      this.demScale = newScale;
+      if (this.terrainMesh) {
+        const pos = this.terrainMesh.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          pos.setY(i, this.getTerrainY(pos.getX(i), pos.getZ(i)));
+        }
+        pos.needsUpdate = true;
+        this.terrainMesh.geometry.computeVertexNormals();
+      }
+      this.demAnchoredObjects.forEach((item) => {
+        item.obj.position.y = this.getTerrainY(item.x, item.z) + item.yOffset;
+      });
+    }
+
+    createWindowTexture(baseHex, isNight = false) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 128;
+      canvas.height = 128;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 128, 128);
+
+      // Architectural concrete floor bands
+      ctx.fillStyle = "rgba(255,255,255,0.14)";
+      for (let y = 0; y < 128; y += 24) {
+        ctx.fillRect(0, y, 128, 4);
+      }
+
+      // Windows
+      for (let y = 7; y < 124; y += 24) {
+        for (let x = 8; x < 122; x += 20) {
+          if (isNight) {
+            const lit = (x * 7 + y * 13) % 5 !== 0;
+            ctx.fillStyle = lit ? "#fef08a" : "#1e293b";
+          } else {
+            ctx.fillStyle = "rgba(30, 58, 95, 0.72)";
+          }
+          ctx.fillRect(x, y, 12, 13);
+          ctx.fillStyle = "rgba(255,255,255,0.22)";
+          ctx.fillRect(x, y, 12, 3);
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(0.08, 0.08);
+      return tex;
+    }
+
+    createLabelSprite(text, bgColor = "rgba(15,23,42,0.88)", borderColor = "#38bdf8", scale = 1.0) {
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      ctx.font = "bold 26px 'Noto Sans TC', 'Microsoft JhengHei', sans-serif";
+      const metrics = ctx.measureText(text);
+      const padX = 20;
+      canvas.width = Math.min(512, Math.max(128, Math.ceil(metrics.width + padX * 2)));
+      canvas.height = 54;
+
+      ctx.fillStyle = bgColor;
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 3;
+      const r = 12;
+      const w = canvas.width - 4;
+      const h = canvas.height - 4;
+      ctx.beginPath();
+      ctx.moveTo(2 + r, 2);
+      ctx.lineTo(2 + w - r, 2);
+      ctx.quadraticCurveTo(2 + w, 2, 2 + w, 2 + r);
+      ctx.lineTo(2 + w, 2 + h - r);
+      ctx.quadraticCurveTo(2 + w, 2 + h, 2 + w - r, 2 + h);
+      ctx.lineTo(2 + r, 2 + h);
+      ctx.quadraticCurveTo(2, 2 + h, 2, 2 + h - r);
+      ctx.lineTo(2, 2 + r);
+      ctx.quadraticCurveTo(2, 2, 2 + r, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = "bold 24px 'Noto Sans TC', 'Microsoft JhengHei', sans-serif";
+      ctx.fillStyle = "#f8fafc";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set((canvas.width / 11.5) * scale, (canvas.height / 11.5) * scale, 1);
+      sprite.renderOrder = 20;
+      return sprite;
+    }
+
+    buildBuildings() {
+      const labeledNames = new Set();
+
+      DATA.buildings.forEach((b) => {
+        const pts = b.polygon;
+        if (!pts || pts.length < 3) return;
+
+        const shape = new THREE.Shape();
+        shape.moveTo(pts[0][0], -pts[0][1]);
+        for (let i = 1; i < pts.length; i++) {
+          shape.lineTo(pts[i][0], -pts[i][1]);
+        }
+        shape.closePath();
+
+        const height = b.height || 16;
+        const extrudeGeo = new THREE.ExtrudeGeometry(shape, {
+          depth: height,
+          bevelEnabled: b.is_campus,
+          bevelThickness: 0.35,
+          bevelSize: 0.25,
+          bevelSegments: 1,
+        });
+        extrudeGeo.rotateX(-Math.PI / 2);
+
+        const wallTexDay = this.createWindowTexture(b.color || "#cbd5e1", false);
+        const wallTexNight = this.createWindowTexture(b.color || "#cbd5e1", true);
+
+        const wallMat = new THREE.MeshStandardMaterial({
+          map: wallTexDay,
+          roughness: 0.65,
+          metalness: 0.08,
+        });
+        wallMat.userData = { dayTex: wallTexDay, nightTex: wallTexNight };
+        this.windowMaterials.push(wallMat);
+
+        const roofMat = new THREE.MeshStandardMaterial({
+          color: b.roof_color || "#475569",
+          roughness: 0.8,
+          metalness: 0.05,
+        });
+
+        const mesh = new THREE.Mesh(extrudeGeo, [roofMat, wallMat]);
+        const cx = b.centroid[0];
+        const cz = b.centroid[1];
+        const baseY = this.getTerrainY(cx, cz) - 0.8;
+        mesh.position.y = baseY;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+
+        mesh.userData = {
+          kind: "building",
+          data: b,
+        };
+
+        const targetGroup = b.is_campus ? this.groups.campus : this.groups.context;
+        targetGroup.add(mesh);
+        this.clickableMeshes.push(mesh);
+        this.demAnchoredObjects.push({ obj: mesh, x: cx, z: cz, yOffset: -0.8 });
+
+        // Add special glowing beacon for 圖書資訊大樓 (B1 創夢工場)
+        if (b.name === "圖書資訊大樓") {
+          const ringGeo = new THREE.RingGeometry(24, 28, 36);
+          ringGeo.rotateX(-Math.PI / 2);
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: 0xf43f5e,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.85,
+          });
+          this.makerRing = new THREE.Mesh(ringGeo, ringMat);
+          this.makerRing.position.set(cx, baseY + 1.4, cz);
+          this.groups.campus.add(this.makerRing);
+          this.demAnchoredObjects.push({ obj: this.makerRing, x: cx, z: cz, yOffset: 0.6 });
+        }
+
+        // Add floating 3D label for campus buildings (avoid duplicate labels on multi-block dorms)
+        if (b.is_campus && !labeledNames.has(b.name)) {
+          labeledNames.add(b.name);
+          const tag = b.name === "圖書資訊大樓" ? "J棟 圖資大樓・B1創夢工場" : `${b.code} ${b.name}`;
+          const border = b.name === "圖書資訊大樓" ? "#fb7185" : b.zone === "east" ? "#38bdf8" : "#34d399";
+          const sprite = this.createLabelSprite(tag, "rgba(15,23,42,0.86)", border, 0.95);
+          sprite.position.set(cx, baseY + height + 10, cz);
+          this.groups.labels.add(sprite);
+          this.demAnchoredObjects.push({ obj: sprite, x: cx, z: cz, yOffset: height + 9.2 });
+        }
+      });
+    }
+
+    buildRoadRibbon(points, width, yLift, colorHex, opacity = 1.0) {
+      if (points.length < 2) return;
+      const positions = [];
+      const indices = [];
+      let vIdx = 0;
+
+      for (let i = 0; i < points.length - 1; i++) {
+        const [x0, z0] = points[i];
+        const [x1, z1] = points[i + 1];
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.2) continue;
+        const nx = (-dz / len) * (width * 0.5);
+        const nz = (dx / len) * (width * 0.5);
+
+        const y0 = this.getTerrainY(x0, z0) + yLift;
+        const y1 = this.getTerrainY(x1, z1) + yLift;
+
+        positions.push(
+          x0 + nx, y0, z0 + nz,
+          x0 - nx, y0, z0 - nz,
+          x1 + nx, y1, z1 + nz,
+          x1 - nx, y1, z1 - nz
+        );
+        indices.push(vIdx, vIdx + 1, vIdx + 2, vIdx + 1, vIdx + 3, vIdx + 2);
+        vIdx += 4;
+      }
+
+      if (!positions.length) return;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+
+      const mat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        roughness: 0.88,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+        transparent: opacity < 1,
+        opacity,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.receiveShadow = true;
+      this.groups.roads.add(mesh);
+    }
+
+    buildRoadsAndBridge() {
+      DATA.roads.forEach((r) => {
+        const hw = r.highway;
+        if (hw === "proposed") return;
+
+        if (hw === "motorway" || hw === "motorway_link") {
+          this.buildRoadRibbon(r.points, 14.5, 0.55, 0x334155);
+          this.buildRoadRibbon(r.points, 0.7, 0.65, 0xfbbf24);
+        } else if (r.name === "大學橋") {
+          // Handled by architectural 3D University Bridge below
+        } else if (hw === "primary" || hw === "secondary" || hw === "tertiary" || hw === "residential") {
+          this.buildRoadRibbon(r.points, 9.0, 0.42, 0x475569);
+        } else if (hw === "service" || hw === "unclassified") {
+          this.buildRoadRibbon(r.points, 6.2, 0.36, 0x64748b);
+        } else if (hw === "footway" || hw === "path" || hw === "cycleway" || hw === "steps") {
+          this.buildRoadRibbon(r.points, 3.2, 0.32, 0xd6c7a9);
+        }
+      });
+
+      // Architectural 3D University Bridge (大學橋) spanning exact OSM coords [262, 82] -> [150, 108]
+      const bStart = new THREE.Vector3(265, this.getTerrainY(265, 81) + 0.5, 81);
+      const bEnd = new THREE.Vector3(146, this.getTerrainY(146, 109) + 0.5, 109);
+      const bridgeMid = new THREE.Vector3().addVectors(bStart, bEnd).multiplyScalar(0.5);
+      const spanLen = bStart.distanceTo(bEnd);
+      const angle = Math.atan2(bEnd.z - bStart.z, bEnd.x - bStart.x);
+
+      const bridgeGroup = new THREE.Group();
+      bridgeGroup.position.set(bridgeMid.x, Math.max(bStart.y, bEnd.y) + 7.5, bridgeMid.z);
+      bridgeGroup.rotation.y = -angle;
+
+      // Main bridge deck
+      const deckMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65 });
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(spanLen + 14, 1.4, 14.5), deckMat);
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      bridgeGroup.add(deck);
+
+      // Asphalt surface + bike lane strip
+      const asphalt = new THREE.Mesh(
+        new THREE.BoxGeometry(spanLen + 14, 0.15, 11.2),
+        new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 })
+      );
+      asphalt.position.y = 0.78;
+      bridgeGroup.add(asphalt);
+
+      const bikeLane = new THREE.Mesh(
+        new THREE.BoxGeometry(spanLen + 14, 0.18, 2.2),
+        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.7 })
+      );
+      bikeLane.position.set(0, 0.8, 4.4);
+      bridgeGroup.add(bikeLane);
+
+      // Twin iconic white structural arches & suspender cables
+      const archMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.3 });
+      [-6.8, 6.8].forEach((sideZ) => {
+        const curve = new THREE.QuadraticBezierCurve3(
+          new THREE.Vector3(-spanLen * 0.48, 0.6, sideZ),
+          new THREE.Vector3(0, 18.5, sideZ),
+          new THREE.Vector3(spanLen * 0.48, 0.6, sideZ)
+        );
+        const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.65, 8, false), archMat);
+        tube.castShadow = true;
+        bridgeGroup.add(tube);
+
+        // Vertical hanger cables
+        for (let t = 0.15; t <= 0.85; t += 0.1) {
+          const p = curve.getPoint(t);
+          const cable = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.1, 0.1, p.y - 0.6, 6),
+            archMat
+          );
+          cable.position.set(p.x, (p.y + 0.6) / 2, sideZ);
+          bridgeGroup.add(cable);
+        }
+      });
+
+      // Approach ramps at both ends
+      [-1, 1].forEach((dir) => {
+        const ramp = new THREE.Mesh(new THREE.BoxGeometry(28, 1.2, 13.5), deckMat);
+        ramp.position.set(dir * (spanLen * 0.5 + 16), -3.8, 0);
+        ramp.rotation.z = -dir * 0.27;
+        bridgeGroup.add(ramp);
+      });
+
+      // Bridge pillars
+      [-spanLen * 0.42, spanLen * 0.42].forEach((px) => {
+        [-4.5, 4.5].forEach((pz) => {
+          const pillar = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.1, 1.3, 10, 10),
+            new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.8 })
+          );
+          pillar.position.set(px, -5.2, pz);
+          bridgeGroup.add(pillar);
+        });
+      });
+
+      // Warm bridge lamps
+      for (let lx = -spanLen * 0.35; lx <= spanLen * 0.35; lx += 28) {
+        const lamp = new THREE.PointLight(0xfde68a, 0, 35);
+        lamp.position.set(lx, 5.5, 0);
+        bridgeGroup.add(lamp);
+        this.nightLights.push(lamp);
+      }
+
+      this.groups.roads.add(bridgeGroup);
+
+      // Bridge floating label
+      const brLabel = this.createLabelSprite("🌉 大學橋（跨越中山高速公路）", "rgba(14,116,144,0.92)", "#7dd3fc", 1.0);
+      brLabel.position.set(bridgeMid.x, bridgeGroup.position.y + 18, bridgeMid.z);
+      this.groups.labels.add(brLabel);
+    }
+
+    buildWaterAndSports() {
+      // 1. Real OSM 鴴池 (Ecological Pond)
+      DATA.waters.forEach((w) => {
+        const pts = w.polygon;
+        if (!pts || pts.length < 3) return;
+        const shape = new THREE.Shape();
+        shape.moveTo(pts[0][0], -pts[0][1]);
+        for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], -pts[i][1]);
+        shape.closePath();
+
+        const geo = new THREE.ShapeGeometry(shape);
+        geo.rotateX(-Math.PI / 2);
+        const mat = new THREE.MeshStandardMaterial({
+          color: 0x0ea5e9,
+          roughness: 0.16,
+          metalness: 0.25,
+          transparent: true,
+          opacity: 0.88,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        const cy = this.getTerrainY(w.centroid[0], w.centroid[1]) + 0.45;
+        mesh.position.y = cy;
+        this.waterMesh = mesh;
+        this.groups.waterSports.add(mesh);
+        this.demAnchoredObjects.push({ obj: mesh, x: w.centroid[0], z: w.centroid[1], yOffset: 0.45 });
+
+        // ① 木棧道 (Wooden Boardwalk spanning across 鴴池)
+        const bwGroup = new THREE.Group();
+        const bwY = cy + 0.55;
+        const bwMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.85 });
+        const plankDeck = new THREE.Mesh(new THREE.BoxGeometry(58, 0.35, 3.8), bwMat);
+        bwGroup.add(plankDeck);
+        for (let px = -26; px <= 26; px += 4.5) {
+          [-1.7, 1.7].forEach((pz) => {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.1, 0.22), bwMat);
+            post.position.set(px, 0.65, pz);
+            bwGroup.add(post);
+          });
+        }
+        bwGroup.position.set(-14, bwY, 240);
+        bwGroup.rotation.y = 0.58;
+        this.groups.waterSports.add(bwGroup);
+        this.demAnchoredObjects.push({ obj: bwGroup, x: -14, z: 240, yOffset: 1.0 });
+      });
+
+      // 2. Real OSM Sports Courts (壘球場, 籃球場, 排球場, 溜冰場)
+      DATA.leisures.forEach((l) => {
+        if (!l.polygon || l.polygon.length < 3) return;
+        const shape = new THREE.Shape();
+        shape.moveTo(l.polygon[0][0], -l.polygon[0][1]);
+        for (let i = 1; i < l.polygon.length; i++) shape.lineTo(l.polygon[i][0], -l.polygon[i][1]);
+        shape.closePath();
+
+        let color = 0x22c55e;
+        if (l.sport === "basketball") color = 0x0284c7;
+        else if (l.sport === "volleyball") color = 0xd97706;
+        else if (l.sport === "baseball") color = 0x65a30d;
+        else if ((l.name || "").includes("溜冰")) color = 0x38bdf8;
+
+        const geo = new THREE.ShapeGeometry(shape);
+        geo.rotateX(-Math.PI / 2);
+        const mesh = new THREE.Mesh(
+          geo,
+          new THREE.MeshStandardMaterial({ color, roughness: 0.82 })
+        );
+        const baseY = this.getTerrainY(l.centroid[0], l.centroid[1]) + 0.38;
+        mesh.position.y = baseY;
+        this.groups.waterSports.add(mesh);
+        this.demAnchoredObjects.push({ obj: mesh, x: l.centroid[0], z: l.centroid[1], yOffset: 0.38 });
+
+        if (l.name) {
+          const sp = this.createLabelSprite(l.name, "rgba(15,23,42,0.8)", "#34d399", 0.72);
+          sp.position.set(l.centroid[0], baseY + 7, l.centroid[1]);
+          this.groups.labels.add(sp);
+        }
+      });
+
+      // 3. West Campus 400m Standard Athletic Track (運動場)
+      const trackX = -295;
+      const trackZ = 200;
+      const trackY = this.getTerrainY(trackX, trackZ) + 0.42;
+      const trackGroup = new THREE.Group();
+      trackGroup.position.set(trackX, trackY, trackZ);
+      trackGroup.rotation.y = 0.08;
+
+      const makeStadiumShape = (rx, rz) => {
+        const s = new THREE.Shape();
+        const straight = rz - rx;
+        s.absarc(0, straight, rx, 0, Math.PI, false);
+        s.absarc(0, -straight, rx, Math.PI, Math.PI * 2, false);
+        s.closePath();
+        return s;
+      };
+
+      const outerGeo = new THREE.ShapeGeometry(makeStadiumShape(46, 86), 32);
+      outerGeo.rotateX(-Math.PI / 2);
+      const outerMesh = new THREE.Mesh(
+        outerGeo,
+        new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.85 })
+      );
+      trackGroup.add(outerMesh);
+
+      const innerGeo = new THREE.ShapeGeometry(makeStadiumShape(34, 74), 32);
+      innerGeo.rotateX(-Math.PI / 2);
+      const innerMesh = new THREE.Mesh(
+        innerGeo,
+        new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.9 })
+      );
+      innerMesh.position.y = 0.06;
+      trackGroup.add(innerMesh);
+
+      this.groups.waterSports.add(trackGroup);
+      this.demAnchoredObjects.push({ obj: trackGroup, x: trackX, z: trackZ, yOffset: 0.42 });
+
+      const trackLabel = this.createLabelSprite("🏃 運動場（標準 400m 田徑場）", "rgba(154,52,18,0.88)", "#fdba74", 0.88);
+      trackLabel.position.set(trackX, trackY + 9, trackZ);
+      this.groups.labels.add(trackLabel);
+    }
+
+    buildWalkingLandmarksAndArt() {
+      DATA.walking_landmarks.forEach((lm) => {
+        const y = this.getTerrainY(lm.x, lm.z) + 0.4;
+        const g = new THREE.Group();
+        g.position.set(lm.x, y, lm.z);
+
+        // Build bespoke 3D sculpture matching the Walking Map photos
+        if (lm.art_style === "barcode_jungle") {
+          const mat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35, metalness: 0.4 });
+          for (let i = -8; i <= 8; i++) {
+            const w = i % 3 === 0 ? 0.85 : 0.38;
+            const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 6.5, 0.35), mat);
+            bar.position.set(i * 1.15, 3.25, 0);
+            bar.castShadow = true;
+            g.add(bar);
+          }
+        } else if (lm.art_style === "knowledge_puzzle") {
+          const mat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.2 });
+          const mainBlock = new THREE.Mesh(new THREE.BoxGeometry(7.2, 7.2, 2.2), mat);
+          mainBlock.position.y = 3.6;
+          const tab = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 2.2, 16), mat);
+          tab.rotation.x = Math.PI / 2;
+          tab.position.set(4.1, 3.6, 0);
+          g.add(mainBlock, tab);
+        } else if (lm.art_style === "first_sprout") {
+          const mat = new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.3, metalness: 0.5 });
+          const bud = new THREE.Mesh(new THREE.ConeGeometry(2.2, 8.5, 12), mat);
+          bud.position.y = 4.25;
+          const leaf = new THREE.Mesh(new THREE.SphereGeometry(1.8, 12, 12), mat);
+          leaf.scale.set(0.6, 1.5, 0.6);
+          leaf.position.set(1.2, 5.2, 0);
+          leaf.rotation.z = -0.35;
+          g.add(bud, leaf);
+        } else if (lm.art_style === "red_360") {
+          const mat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.3, metalness: 0.45 });
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.45, 10, 24, Math.PI * 1.4), mat);
+          ring.position.y = 4.2;
+          const base = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 4.0, 8), mat);
+          base.position.y = 2.0;
+          g.add(ring, base);
+        } else if (lm.art_style === "tech_monolith") {
+          const mat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.25, metalness: 0.7 });
+          const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.4, 11.5, 1.4), mat);
+          pillar.position.y = 5.75;
+          g.add(pillar);
+        } else if (lm.art_style === "ripple_stone" || lm.art_style === "info_stone") {
+          const mat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.75 });
+          const stele = new THREE.Mesh(new THREE.BoxGeometry(3.2, 5.4, 1.4), mat);
+          stele.position.y = 2.7;
+          g.add(stele);
+        } else if (lm.num === 5) {
+          // ⑤ 迎曦亭 (Timber pavilion)
+          const wood = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(7.2, 3.2, 4), wood);
+          roof.position.y = 5.6;
+          roof.rotation.y = Math.PI / 4;
+          g.add(roof);
+          [[-3.8, -3.8], [3.8, -3.8], [-3.8, 3.8], [3.8, 3.8]].forEach(([px, pz]) => {
+            const col = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 4.4, 8), wood);
+            col.position.set(px, 2.2, pz);
+            g.add(col);
+          });
+        } else if (lm.num === 6) {
+          // ⑥ 時光噴泉 (Animated fountain)
+          const basin = new THREE.Mesh(
+            new THREE.CylinderGeometry(6.5, 7.0, 0.9, 24),
+            new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 })
+          );
+          basin.position.y = 0.45;
+          const water = new THREE.Mesh(
+            new THREE.CylinderGeometry(6.0, 6.0, 0.95, 24),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.3 })
+          );
+          water.position.y = 0.48;
+          g.add(basin, water);
+
+          // Fountain droplets
+          const count = 90;
+          const pPos = new Float32Array(count * 3);
+          for (let i = 0; i < count; i++) {
+            const a = (i / count) * Math.PI * 2;
+            const r = (i % 5) * 0.9;
+            pPos[i * 3] = Math.cos(a) * r;
+            pPos[i * 3 + 1] = 1.0 + Math.random() * 5.5;
+            pPos[i * 3 + 2] = Math.sin(a) * r;
+          }
+          const pGeo = new THREE.BufferGeometry();
+          pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
+          const pMat = new THREE.PointsMaterial({ color: 0xe0f2fe, size: 0.7, transparent: true, opacity: 0.9 });
+          this.fountainParticles = new THREE.Points(pGeo, pMat);
+          g.add(this.fountainParticles);
+        } else {
+          // Scenic beacon pin
+          const pin = new THREE.Mesh(
+            new THREE.OctahedronGeometry(2.2, 0),
+            new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0x78350f, roughness: 0.3 })
+          );
+          pin.position.y = 4.2;
+          g.add(pin);
+        }
+
+        // Clickable invisible hit sphere for easy selection
+        const hit = new THREE.Mesh(
+          new THREE.SphereGeometry(6.5, 8, 8),
+          new THREE.MeshBasicMaterial({ visible: false })
+        );
+        hit.position.y = 4.5;
+        hit.userData = { kind: "landmark", data: lm };
+        g.add(hit);
+        this.clickableMeshes.push(hit);
+
+        this.groups.art.add(g);
+        this.demAnchoredObjects.push({ obj: g, x: lm.x, z: lm.z, yOffset: 0.4 });
+
+        // Compact amber badge label
+        const lbl = this.createLabelSprite(lm.name, "rgba(120,53,15,0.88)", "#fbbf24", 0.72);
+        lbl.position.set(lm.x, y + 11.5, lm.z);
+        this.groups.labels.add(lbl);
+        this.demAnchoredObjects.push({ obj: lbl, x: lm.x, z: lm.z, yOffset: 11.9 });
+      });
+    }
+
+    buildGatesAndPOIs() {
+      // 1. Official Parking Lots (OSM)
+      DATA.parkings.forEach((pk) => {
+        if (!pk.polygon || pk.polygon.length < 3) return;
+        const shape = new THREE.Shape();
+        shape.moveTo(pk.polygon[0][0], -pk.polygon[0][1]);
+        for (let i = 1; i < pk.polygon.length; i++) shape.lineTo(pk.polygon[i][0], -pk.polygon[i][1]);
+        shape.closePath();
+
+        const geo = new THREE.ShapeGeometry(shape);
+        geo.rotateX(-Math.PI / 2);
+        const isP6 = pk.name === "第六停車場";
+        const mesh = new THREE.Mesh(
+          geo,
+          new THREE.MeshStandardMaterial({
+            color: isP6 ? 0x1e3a8a : 0x334155,
+            roughness: 0.88,
+          })
+        );
+        const y = this.getTerrainY(pk.centroid[0], pk.centroid[1]) + 0.35;
+        mesh.position.y = y;
+        this.groups.poi.add(mesh);
+        this.demAnchoredObjects.push({ obj: mesh, x: pk.centroid[0], z: pk.centroid[1], yOffset: 0.35 });
+
+        if (pk.name) {
+          const text = isP6 ? "🅿️ 第六停車場（近創夢工場）" : `🅿️ ${pk.name}`;
+          const sp = this.createLabelSprite(text, "rgba(30,58,138,0.88)", "#60a5fa", 0.72);
+          sp.position.set(pk.centroid[0], y + 8.5, pk.centroid[1]);
+          this.groups.poi.add(sp);
+        }
+      });
+
+      // 2. Campus Main Gates (大學路大門 & 卓越路大門)
+      DATA.gates.forEach((gt) => {
+        if (gt.id === "bridge_univ") return;
+        const y = this.getTerrainY(gt.x, gt.z) + 0.4;
+        const g = new THREE.Group();
+        g.position.set(gt.x, y, gt.z);
+
+        const pillarMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.5 });
+        const topMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 });
+        const leftP = new THREE.Mesh(new THREE.BoxGeometry(2.2, 8.5, 2.2), pillarMat);
+        leftP.position.set(-8, 4.25, 0);
+        const rightP = new THREE.Mesh(new THREE.BoxGeometry(2.2, 8.5, 2.2), pillarMat);
+        rightP.position.set(8, 4.25, 0);
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(19, 2.0, 2.6), topMat);
+        beam.position.set(0, 8.5, 0);
+        g.add(leftP, rightP, beam);
+
+        const hit = new THREE.Mesh(new THREE.BoxGeometry(20, 10, 6), new THREE.MeshBasicMaterial({ visible: false }));
+        hit.position.y = 5;
+        hit.userData = { kind: "gate", data: gt };
+        g.add(hit);
+        this.clickableMeshes.push(hit);
+
+        this.groups.poi.add(g);
+        this.demAnchoredObjects.push({ obj: g, x: gt.x, z: gt.z, yOffset: 0.4 });
+
+        const sp = this.createLabelSprite(`🏛️ ${gt.name}`, "rgba(2,132,199,0.92)", "#bae6fd", 0.85);
+        sp.position.set(gt.x, y + 14.5, gt.z);
+        this.groups.labels.add(sp);
+      });
+
+      // 3. YouBike 2.0 & Bus Stops (Real OSM / PTX Open Data)
+      DATA.pois.forEach((poi) => {
+        const isBike = poi.tags && poi.tags.amenity === "bicycle_rental";
+        const isBus = poi.tags && poi.tags.highway === "bus_stop";
+        if (!isBike && !isBus) return;
+
+        const y = this.getTerrainY(poi.x, poi.z) + 0.4;
+        const marker = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.8, 1.8, 4.5, 12),
+          new THREE.MeshStandardMaterial({
+            color: isBike ? 0xfacc15 : 0x38bdf8,
+            emissive: isBike ? 0x713f12 : 0x0c4a6e,
+            roughness: 0.35,
+          })
+        );
+        marker.position.set(poi.x, y + 2.25, poi.z);
+        this.groups.poi.add(marker);
+        this.demAnchoredObjects.push({ obj: marker, x: poi.x, z: poi.z, yOffset: 2.65 });
+
+        const icon = isBike ? "🚲 YouBike" : "🚌 公車站";
+        const sp = this.createLabelSprite(`${icon} ${poi.name}`, "rgba(15,23,42,0.82)", isBike ? "#facc15" : "#38bdf8", 0.62);
+        sp.position.set(poi.x, y + 8.5, poi.z);
+        this.groups.poi.add(sp);
+      });
+    }
+
+    buildTrees() {
+      const trunkGeo = new THREE.CylinderGeometry(0.45, 0.65, 3.2, 6);
+      const crownGeo = new THREE.DodecahedronGeometry(3.1, 0);
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+      const crownMats = [
+        new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85 }),
+        new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 }),
+        new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 }),
+      ];
+
+      // Curated tree clusters: ⑩ 垂榕道, ② 落陽坡, 生態池岸, 大學路圓環, 小森林, 東西校區林蔭
+      const treeCoords = [];
+      // ⑩ 垂榕道 avenue
+      for (let x = 445; x <= 685; x += 22) {
+        treeCoords.push([x, 34], [x + 8, 56]);
+      }
+      // 小森林 (between 外語/管理 & 行政/資訊樂園)
+      for (let i = 0; i < 18; i++) {
+        treeCoords.push([490 + (i % 6) * 18, -110 - Math.floor(i / 6) * 16]);
+      }
+      // 生態池 & ② 落陽坡
+      for (let a = 0; a < Math.PI * 2; a += 0.28) {
+        treeCoords.push([-10 + Math.cos(a) * 86, 240 + Math.sin(a) * 76]);
+      }
+      // 大學路北側迎賓林蔭
+      for (let x = 280; x <= 740; x += 32) {
+        treeCoords.push([x, -345]);
+      }
+      // 西校區運動場周邊
+      for (let z = 110; z <= 330; z += 28) {
+        treeCoords.push([-372, z], [-218, z]);
+      }
+
+      treeCoords.forEach(([tx, tz], idx) => {
+        const y = this.getTerrainY(tx, tz);
+        const tree = new THREE.Group();
+        const scale = 0.85 + ((idx * 37) % 10) * 0.05;
+        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+        trunk.position.y = 1.6 * scale;
+        trunk.scale.setScalar(scale);
+        const crown = new THREE.Mesh(crownGeo, crownMats[idx % crownMats.length]);
+        crown.position.y = 4.6 * scale;
+        crown.scale.set(scale, scale * 1.1, scale);
+        crown.castShadow = true;
+        tree.add(trunk, crown);
+        tree.position.set(tx, y, tz);
+        this.groups.trees.add(tree);
+        this.demAnchoredObjects.push({ obj: tree, x: tx, z: tz, yOffset: 0 });
+      });
+    }
+
+    buildHighwayTraffic() {
+      // National Highway No. 1 runs along vector from [107, -180] to [256, 375]
+      const startN = new THREE.Vector2(98, -220);
+      const endS = new THREE.Vector2(264, 390);
+      const carColors = [0xf8fafc, 0xef4444, 0x3b82f6, 0xfbbf24, 0x10b981, 0xe2e8f0];
+
+      for (let i = 0; i < 18; i++) {
+        const northbound = i % 2 === 0;
+        const laneOffset = northbound ? 9.5 : -6.5;
+        const car = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(2.3, 1.35, 4.8),
+          new THREE.MeshStandardMaterial({ color: carColors[i % carColors.length], roughness: 0.4, metalness: 0.3 })
+        );
+        body.position.y = 0.8;
+        car.add(body);
+
+        const headL = new THREE.Mesh(
+          new THREE.BoxGeometry(1.8, 0.35, 0.2),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a })
+        );
+        headL.position.set(0, 0.7, 2.45);
+        car.add(headL);
+
+        const tailL = new THREE.Mesh(
+          new THREE.BoxGeometry(1.8, 0.35, 0.2),
+          new THREE.MeshBasicMaterial({ color: 0xef4444 })
+        );
+        tailL.position.set(0, 0.7, -2.45);
+        car.add(tailL);
+
+        this.groups.traffic.add(car);
+        this.animatedCars.push({
+          mesh: car,
+          t: Math.random(),
+          speed: 0.055 + Math.random() * 0.03,
+          northbound,
+          laneOffset,
+          startN,
+          endS,
+        });
+      }
+    }
+
+    updateAnimations(dt, elapsed) {
+      // 1. Highway traffic
+      if (this.groups.traffic.visible) {
+        const dir = new THREE.Vector2(264 - 98, 390 - (-220));
+        const angle = Math.atan2(dir.x, dir.y);
+        this.animatedCars.forEach((c) => {
+          c.t += (c.northbound ? -1 : 1) * c.speed * dt;
+          if (c.t > 1) c.t = 0;
+          if (c.t < 0) c.t = 1;
+          const x = c.startN.x + (c.endS.x - c.startN.x) * c.t + c.laneOffset;
+          const z = c.startN.y + (c.endS.y - c.startN.y) * c.t;
+          const y = this.getTerrainY(x, z) + 0.65;
+          c.mesh.position.set(x, y, z);
+          c.mesh.rotation.y = c.northbound ? angle + Math.PI : angle;
+        });
+      }
+
+      // 2. Time Fountain animation
+      if (this.fountainParticles) {
+        const pos = this.fountainParticles.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          let py = pos.getY(i) + dt * 4.5;
+          if (py > 6.8) py = 1.0;
+          pos.setY(i, py);
+        }
+        pos.needsUpdate = true;
+      }
+
+      // 3. Maker Lab beacon pulse
+      if (this.makerRing) {
+        const s = 1 + Math.sin(elapsed * 3.0) * 0.09;
+        this.makerRing.scale.set(s, s, 1);
+      }
+    }
+
+    setNightTextures(isNight) {
+      this.windowMaterials.forEach((m) => {
+        m.map = isNight ? m.userData.nightTex : m.userData.dayTex;
+        m.emissive = new THREE.Color(isNight ? 0x332211 : 0x000000);
+        m.needsUpdate = true;
+      });
+      this.nightLights.forEach((l) => {
+        l.intensity = isNight ? 1.8 : 0;
+      });
+    }
+  }
+
+  window.CampusSceneBuilder = CampusSceneBuilder;
+})();
