@@ -204,6 +204,7 @@
       ctx.drawImage(img, 0, 0);
 
       this.buildingMeshEntries.forEach((entry) => {
+        if (entry.data.fixed_wall_color) return;
         const cx = entry.data.centroid[0];
         const cz = entry.data.centroid[1];
         const u = Math.max(0.01, Math.min(0.99, (cx - (-830.0)) / 2000.0));
@@ -246,8 +247,9 @@
       this.buildingSatEnabled = enabled;
       this.buildingMeshEntries.forEach((entry) => {
         entry.mesh.material = [enabled ? this.satRoofMat : entry.colorRoofMat, entry.wallMat];
-        const dayT = enabled && entry.satWallTexDay ? entry.satWallTexDay : entry.colorWallTexDay;
-        const nightT = enabled && entry.satWallTexNight ? entry.satWallTexNight : entry.colorWallTexNight;
+        const useSatWall = enabled && !entry.data.fixed_wall_color && entry.satWallTexDay;
+        const dayT = useSatWall ? entry.satWallTexDay : entry.colorWallTexDay;
+        const nightT = useSatWall ? entry.satWallTexNight : entry.colorWallTexNight;
         entry.wallMat.userData.dayTex = dayT;
         entry.wallMat.userData.nightTex = nightT;
         entry.wallMat.map = this.isNightMode ? nightT : dayT;
@@ -270,7 +272,7 @@
       });
     }
 
-    createWindowTexture(baseHex, isNight = false) {
+    createWindowTexture(baseHex, isNight = false, isBrick = false) {
       const canvas = document.createElement("canvas");
       canvas.width = 128;
       canvas.height = 128;
@@ -278,20 +280,45 @@
       ctx.fillStyle = baseHex;
       ctx.fillRect(0, 0, 128, 128);
 
-      // Architectural concrete floor bands
-      ctx.fillStyle = "rgba(255,255,255,0.14)";
-      for (let y = 0; y < 128; y += 24) {
-        ctx.fillRect(0, y, 128, 4);
+      if (isBrick) {
+        // Warm terracotta ceramic brick-tile courses (二丁掛陶磚) matching NKUST F/B/R buildings
+        for (let row = 0; row < 32; row++) {
+          const y = row * 4;
+          ctx.fillStyle = row % 2 === 0 ? "rgba(182, 118, 86, 0.24)" : "rgba(232, 178, 146, 0.16)";
+          ctx.fillRect(0, y, 128, 3);
+          ctx.fillStyle = "rgba(120, 74, 52, 0.22)";
+          ctx.fillRect(0, y + 3, 128, 1);
+          const offset = (row % 2) * 8;
+          for (let x = offset; x < 128; x += 16) {
+            ctx.fillRect(x, y, 1, 4);
+          }
+        }
+        // Subtle architectural floor cornice band
+        ctx.fillStyle = "rgba(140, 88, 62, 0.35)";
+        for (let y = 0; y < 128; y += 26) {
+          ctx.fillRect(0, y, 128, 3);
+        }
+      } else {
+        // Architectural concrete floor bands
+        ctx.fillStyle = "rgba(255,255,255,0.14)";
+        for (let y = 0; y < 128; y += 24) {
+          ctx.fillRect(0, y, 128, 4);
+        }
       }
 
       // Windows
-      for (let y = 7; y < 124; y += 24) {
+      const stepY = isBrick ? 26 : 24;
+      for (let y = 7; y < 124; y += stepY) {
         for (let x = 8; x < 122; x += 20) {
+          if (isBrick) {
+            ctx.fillStyle = "#263445";
+            ctx.fillRect(x - 1, y - 1, 14, 15);
+          }
           if (isNight) {
             const lit = (x * 7 + y * 13) % 5 !== 0;
             ctx.fillStyle = lit ? "#fef08a" : "#1e293b";
           } else {
-            ctx.fillStyle = "rgba(30, 58, 95, 0.72)";
+            ctx.fillStyle = isBrick ? "rgba(38, 59, 82, 0.85)" : "rgba(30, 58, 95, 0.72)";
           }
           ctx.fillRect(x, y, 12, 13);
           ctx.fillStyle = "rgba(255,255,255,0.22)";
@@ -391,8 +418,8 @@
           uvAttr.needsUpdate = true;
         }
 
-        const wallTexDay = this.createWindowTexture(b.color || "#cbd5e1", false);
-        const wallTexNight = this.createWindowTexture(b.color || "#cbd5e1", true);
+        const wallTexDay = this.createWindowTexture(b.color || "#cbd5e1", false, !!b.brick_wall);
+        const wallTexNight = this.createWindowTexture(b.color || "#cbd5e1", true, !!b.brick_wall);
 
         const wallMat = new THREE.MeshStandardMaterial({
           map: wallTexDay,

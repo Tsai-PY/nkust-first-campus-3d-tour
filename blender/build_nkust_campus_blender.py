@@ -188,15 +188,20 @@ def main():
     build_dem_terrain(dem, bounds, col_terrain)
 
     mat_east = make_material("Building_East", (0.86, 0.72, 0.68, 1.0), 0.6)
+    mat_terracotta = make_material("Building_Terracotta_FBR", (0.839, 0.608, 0.478, 1.0), 0.72)
     mat_west = make_material("Building_West", (0.76, 0.78, 0.82, 1.0), 0.6)
     mat_water = make_material("Water_Pond", (0.12, 0.45, 0.68, 1.0), 0.15, 0.1)
     mat_sat_roof = bpy.data.materials.get("Terrain_Google_Satellite")
 
+    terracotta_names = {"工學院", "電機資訊學院", "教學研究大樓"}
     for idx, b in enumerate(gis.get("buildings", [])):
         cx, cz = b["centroid"]
         base_z = sample_dem(dem, bounds, cx, cz) - 0.5
-        mat = mat_east if cx >= 0 else mat_west
         name = b.get("name") or f"OSM_Building_{b['osm_id']}_{idx}"
+        if name in terracotta_names:
+            mat = mat_terracotta
+        else:
+            mat = mat_east if cx >= 0 else mat_west
         build_extruded_polygon(name, b["polygon"], base_z, b.get("height", 14.0), mat, col_bld, roof_mat=mat_sat_roof)
 
     for idx, w in enumerate(gis.get("waters", [])):
