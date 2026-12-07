@@ -463,6 +463,47 @@
         this.clickableMeshes.push(mesh);
         this.demAnchoredObjects.push({ obj: mesh, x: cx, z: cz, yOffset: -0.8 });
 
+        // Add real photo front facade panel on A棟 行政大樓 (facing ⑪ 資訊樂園)
+        if (b.name === "行政大樓" && pts.length >= 2) {
+          const p0 = pts[0]; // [626.3, -139.07] (left when facing front)
+          const p1 = pts[1]; // [639.87, -103.64] (right when facing front)
+          const dx = p1[0] - p0[0];
+          const dz = p1[1] - p0[1];
+          const edgeLen = Math.hypot(dx, dz);
+          const nx = -dz / edgeLen; // Outward normal toward WSW (⑪ 資訊樂園)
+          const nz = dx / edgeLen;
+          const midX = (p0[0] + p1[0]) * 0.5 + nx * 0.38;
+          const midZ = (p0[1] + p1[1]) * 0.5 + nz * 0.38;
+
+          const adminFrontTex = new THREE.TextureLoader().load("assets/maps/admin_front.jpg");
+          adminFrontTex.anisotropy = 16;
+          adminFrontTex.minFilter = THREE.LinearMipmapLinearFilter;
+          adminFrontTex.magFilter = THREE.LinearFilter;
+
+          const facadeMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(edgeLen + 0.4, height + 0.4),
+            new THREE.MeshStandardMaterial({
+              map: adminFrontTex,
+              color: 0xffffff,
+              roughness: 0.72,
+              metalness: 0.05,
+              polygonOffset: true,
+              polygonOffsetFactor: -1,
+            })
+          );
+          facadeMesh.position.set(midX, baseY + height * 0.5 + 0.15, midZ);
+          facadeMesh.rotation.y = Math.atan2(nx, nz);
+          facadeMesh.userData = { kind: "building", data: b };
+          targetGroup.add(facadeMesh);
+          this.clickableMeshes.push(facadeMesh);
+          this.demAnchoredObjects.push({
+            obj: facadeMesh,
+            x: cx,
+            z: cz,
+            yOffset: -0.8 + height * 0.5 + 0.15,
+          });
+        }
+
         // Add special glowing beacon for 圖書資訊大樓 (B1 創夢工場)
         if (b.name === "圖書資訊大樓") {
           const ringGeo = new THREE.RingGeometry(24, 28, 36);
