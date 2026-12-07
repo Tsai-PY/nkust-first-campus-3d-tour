@@ -716,7 +716,6 @@
     "lyr-art": "art",
     "lyr-traffic": "traffic",
     "lyr-poi": "poi",
-    "lyr-trees": "trees",
   };
   Object.entries(layerMap).forEach(([elId, grpKey]) => {
     document.getElementById(elId).addEventListener("change", (e) => {

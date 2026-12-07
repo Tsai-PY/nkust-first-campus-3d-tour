@@ -317,8 +317,8 @@ WALKING_LANDMARKS = [
         "en": "Ecological Wooden Boardwalk",
         "zone": "west",
         "type": "scenic",
-        "x": -22.0,
-        "z": 236.0,
+        "x": 21.0,
+        "z": 260.0,
         "desc": "橫越西校區生態池（鴴池）水面的景觀木棧道，可近距離觀賞高蹺鴴、紅冠水雞與濕地生態，是第一校區最具代表性的散步路線。",
     },
     {

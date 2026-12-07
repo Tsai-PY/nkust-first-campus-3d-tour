@@ -724,12 +724,12 @@
       this.groups.waterSports.add(pondMesh);
       this.demAnchoredObjects.push({ obj: pondMesh, x: pondX, z: pondZ, yOffset: 0.48 });
 
-      // ① 木棧道 (Full-Span Wooden Bridge crossing completely over 鴴池, both ends anchored on dry land)
-      const bwStart = { x: -58.0, z: 272.0 }; // SW dry land bank
-      const bwEnd = { x: 34.0, z: 204.0 };    // NE dry land bank
+      // ① 木棧道 (Full-Span Wooden Bridge at exact OSM footway causeway between main & small pond)
+      const bwStart = { x: -9.5, z: 288.5 }; // SW dry land bank
+      const bwEnd = { x: 51.5, z: 231.5 };   // NE dry land bank
       const bwDx = bwEnd.x - bwStart.x;
       const bwDz = bwEnd.z - bwStart.z;
-      const bwLen = Math.hypot(bwDx, bwDz);   // ~114.4 m
+      const bwLen = Math.hypot(bwDx, bwDz);  // ~83.5 m
       const bwMidX = (bwStart.x + bwEnd.x) * 0.5;
       const bwMidZ = (bwStart.z + bwEnd.z) * 0.5;
       const bwAngle = Math.atan2(bwDz, bwDx);
@@ -1070,54 +1070,7 @@
     }
 
     buildTrees() {
-      const trunkGeo = new THREE.CylinderGeometry(0.45, 0.65, 3.2, 6);
-      const crownGeo = new THREE.DodecahedronGeometry(3.1, 0);
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
-      const crownMats = [
-        new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85 }),
-        new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 }),
-        new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 }),
-      ];
-
-      // Curated tree clusters: ⑩ 垂榕道, ② 落陽坡, 生態池岸, 大學路圓環, 小森林, 東西校區林蔭
-      const treeCoords = [];
-      // ⑩ 垂榕道 avenue
-      for (let x = 445; x <= 685; x += 22) {
-        treeCoords.push([x, 34], [x + 8, 56]);
-      }
-      // 小森林 (between 外語/管理 & 行政/資訊樂園)
-      for (let i = 0; i < 18; i++) {
-        treeCoords.push([490 + (i % 6) * 18, -110 - Math.floor(i / 6) * 16]);
-      }
-      // 生態池 & ② 落陽坡
-      for (let a = 0; a < Math.PI * 2; a += 0.28) {
-        treeCoords.push([-10 + Math.cos(a) * 86, 240 + Math.sin(a) * 76]);
-      }
-      // 大學路北側迎賓林蔭
-      for (let x = 280; x <= 740; x += 32) {
-        treeCoords.push([x, -345]);
-      }
-      // 西校區運動場周邊
-      for (let z = 110; z <= 330; z += 28) {
-        treeCoords.push([-372, z], [-218, z]);
-      }
-
-      treeCoords.forEach(([tx, tz], idx) => {
-        const y = this.getTerrainY(tx, tz);
-        const tree = new THREE.Group();
-        const scale = 0.85 + ((idx * 37) % 10) * 0.05;
-        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-        trunk.position.y = 1.6 * scale;
-        trunk.scale.setScalar(scale);
-        const crown = new THREE.Mesh(crownGeo, crownMats[idx % crownMats.length]);
-        crown.position.y = 4.6 * scale;
-        crown.scale.set(scale, scale * 1.1, scale);
-        crown.castShadow = true;
-        tree.add(trunk, crown);
-        tree.position.set(tx, y, tz);
-        this.groups.trees.add(tree);
-        this.demAnchoredObjects.push({ obj: tree, x: tx, z: tz, yOffset: 0 });
-      });
+      // 3D tree models removed per user request (real campus vegetation is shown via Google Satellite imagery)
     }
 
     buildHighwayTraffic() {
