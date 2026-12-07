@@ -729,42 +729,35 @@
         }
       });
 
-      // 3. West Campus 400m Standard Athletic Track (運動場)
-      const trackX = -295;
-      const trackZ = 200;
-      const trackY = this.getTerrainY(trackX, trackZ) + 0.42;
-      const trackGroup = new THREE.Group();
-      trackGroup.position.set(trackX, trackY, trackZ);
-      trackGroup.rotation.y = 0.08;
+      // 3. West Campus 400m Standard Athletic Track (運動場 — real photo texture)
+      const trackX = -278;
+      const trackZ = 205;
+      const trackW = 149.2;
+      const trackD = 202.0;
+      const trackY = this.getTerrainY(trackX, trackZ) + 0.52;
 
-      const makeStadiumShape = (rx, rz) => {
-        const s = new THREE.Shape();
-        const straight = rz - rx;
-        s.absarc(0, straight, rx, 0, Math.PI, false);
-        s.absarc(0, -straight, rx, Math.PI, Math.PI * 2, false);
-        s.closePath();
-        return s;
-      };
+      const trackTex = new THREE.TextureLoader().load("assets/maps/athletic_track.jpg");
+      trackTex.anisotropy = 16;
+      trackTex.minFilter = THREE.LinearMipmapLinearFilter;
+      trackTex.magFilter = THREE.LinearFilter;
 
-      const outerGeo = new THREE.ShapeGeometry(makeStadiumShape(46, 86), 32);
-      outerGeo.rotateX(-Math.PI / 2);
-      const outerMesh = new THREE.Mesh(
-        outerGeo,
-        new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.85 })
-      );
-      trackGroup.add(outerMesh);
+      const trackGeo = new THREE.PlaneGeometry(trackW, trackD, 12, 16);
+      trackGeo.rotateX(-Math.PI / 2);
+      const trackMat = new THREE.MeshStandardMaterial({
+        map: trackTex,
+        color: 0xffffff,
+        roughness: 0.88,
+        metalness: 0.02,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const trackMesh = new THREE.Mesh(trackGeo, trackMat);
+      trackMesh.position.set(trackX, trackY, trackZ);
+      trackMesh.receiveShadow = true;
 
-      const innerGeo = new THREE.ShapeGeometry(makeStadiumShape(34, 74), 32);
-      innerGeo.rotateX(-Math.PI / 2);
-      const innerMesh = new THREE.Mesh(
-        innerGeo,
-        new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.9 })
-      );
-      innerMesh.position.y = 0.06;
-      trackGroup.add(innerMesh);
-
-      this.groups.waterSports.add(trackGroup);
-      this.demAnchoredObjects.push({ obj: trackGroup, x: trackX, z: trackZ, yOffset: 0.42 });
+      this.groups.waterSports.add(trackMesh);
+      this.demAnchoredObjects.push({ obj: trackMesh, x: trackX, z: trackZ, yOffset: 0.52 });
 
       const trackLabel = this.createLabelSprite("🏃 運動場（標準 400m 田徑場）", "rgba(154,52,18,0.88)", "#fdba74", 0.88);
       trackLabel.position.set(trackX, trackY + 9, trackZ);
