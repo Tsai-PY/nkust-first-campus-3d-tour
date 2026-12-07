@@ -724,12 +724,12 @@
       this.groups.waterSports.add(pondMesh);
       this.demAnchoredObjects.push({ obj: pondMesh, x: pondX, z: pondZ, yOffset: 0.48 });
 
-      // ① 木棧道 (Full-Span Wooden Bridge at exact OSM footway causeway between main & small pond)
-      const bwStart = { x: -9.5, z: 288.5 }; // SW dry land bank
-      const bwEnd = { x: 51.5, z: 231.5 };   // NE dry land bank
+      // ① 木棧道 (Full-Span Wooden Bridge aligned exactly to the channel between main & small pond)
+      const bwStart = { x: 2.0, z: 290.0 };  // SW dry land bank
+      const bwEnd = { x: 56.0, z: 238.0 };   // NE dry land bank
       const bwDx = bwEnd.x - bwStart.x;
       const bwDz = bwEnd.z - bwStart.z;
-      const bwLen = Math.hypot(bwDx, bwDz);  // ~83.5 m
+      const bwLen = Math.hypot(bwDx, bwDz);  // ~75.0 m
       const bwMidX = (bwStart.x + bwEnd.x) * 0.5;
       const bwMidZ = (bwStart.z + bwEnd.z) * 0.5;
       const bwAngle = Math.atan2(bwDz, bwDx);
