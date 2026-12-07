@@ -694,49 +694,102 @@
     }
 
     buildWaterAndSports() {
-      // 1. Real OSM 鴴池 (Ecological Pond)
-      DATA.waters.forEach((w) => {
-        const pts = w.polygon;
-        if (!pts || pts.length < 3) return;
-        const shape = new THREE.Shape();
-        shape.moveTo(pts[0][0], -pts[0][1]);
-        for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], -pts[i][1]);
-        shape.closePath();
+      // 1. Real Aerial Photo of 鴴池 (Artificial Ecological Lake) + Full-Span Wooden Bridge
+      const pondX = 8.0;
+      const pondZ = 238.0;
+      const pondW = 216.0;
+      const pondD = 149.0;
+      const pondY = this.getTerrainY(pondX, pondZ) + 0.48;
 
-        const geo = new THREE.ShapeGeometry(shape);
-        geo.rotateX(-Math.PI / 2);
-        const mat = new THREE.MeshStandardMaterial({
-          color: 0x0ea5e9,
-          roughness: 0.16,
-          metalness: 0.25,
-          transparent: true,
-          opacity: 0.88,
-        });
-        const mesh = new THREE.Mesh(geo, mat);
-        const cy = this.getTerrainY(w.centroid[0], w.centroid[1]) + 0.45;
-        mesh.position.y = cy;
-        this.waterMesh = mesh;
-        this.groups.waterSports.add(mesh);
-        this.demAnchoredObjects.push({ obj: mesh, x: w.centroid[0], z: w.centroid[1], yOffset: 0.45 });
+      const pondTex = new THREE.TextureLoader().load("assets/maps/heng_pond.jpg");
+      pondTex.anisotropy = 16;
+      pondTex.minFilter = THREE.LinearMipmapLinearFilter;
+      pondTex.magFilter = THREE.LinearFilter;
 
-        // ① 木棧道 (Wooden Boardwalk spanning across 鴴池)
-        const bwGroup = new THREE.Group();
-        const bwY = cy + 0.55;
-        const bwMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.85 });
-        const plankDeck = new THREE.Mesh(new THREE.BoxGeometry(58, 0.35, 3.8), bwMat);
-        bwGroup.add(plankDeck);
-        for (let px = -26; px <= 26; px += 4.5) {
-          [-1.7, 1.7].forEach((pz) => {
-            const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.1, 0.22), bwMat);
-            post.position.set(px, 0.65, pz);
-            bwGroup.add(post);
-          });
-        }
-        bwGroup.position.set(-14, bwY, 240);
-        bwGroup.rotation.y = 0.58;
-        this.groups.waterSports.add(bwGroup);
-        this.demAnchoredObjects.push({ obj: bwGroup, x: -14, z: 240, yOffset: 1.0 });
+      const pondGeo = new THREE.PlaneGeometry(pondW, pondD, 16, 12);
+      pondGeo.rotateX(-Math.PI / 2);
+      const pondMat = new THREE.MeshStandardMaterial({
+        map: pondTex,
+        color: 0xffffff,
+        roughness: 0.78,
+        metalness: 0.05,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       });
+      const pondMesh = new THREE.Mesh(pondGeo, pondMat);
+      pondMesh.position.set(pondX, pondY, pondZ);
+      pondMesh.receiveShadow = true;
+      this.waterMesh = pondMesh;
+      this.groups.waterSports.add(pondMesh);
+      this.demAnchoredObjects.push({ obj: pondMesh, x: pondX, z: pondZ, yOffset: 0.48 });
+
+      // ① 木棧道 (Full-Span Wooden Bridge crossing completely over 鴴池, both ends anchored on dry land)
+      const bwStart = { x: -58.0, z: 272.0 }; // SW dry land bank
+      const bwEnd = { x: 34.0, z: 204.0 };    // NE dry land bank
+      const bwDx = bwEnd.x - bwStart.x;
+      const bwDz = bwEnd.z - bwStart.z;
+      const bwLen = Math.hypot(bwDx, bwDz);   // ~114.4 m
+      const bwMidX = (bwStart.x + bwEnd.x) * 0.5;
+      const bwMidZ = (bwStart.z + bwEnd.z) * 0.5;
+      const bwAngle = Math.atan2(bwDz, bwDx);
+
+      const bwGroup = new THREE.Group();
+      bwGroup.position.set(bwMidX, pondY + 0.35, bwMidZ);
+      bwGroup.rotation.y = -bwAngle;
+
+      const bwWoodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.82 });
+      const bwRailMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
+      const bwStoneMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.88 });
+
+      // Segmented gently arched wooden boardwalk deck so both ends touch land smoothly
+      const segs = 22;
+      const segLen = bwLen / segs;
+      for (let i = 0; i < segs; i++) {
+        const t = (i + 0.5) / segs;
+        const localX = (t - 0.5) * bwLen;
+        const archY = Math.sin(t * Math.PI) * 1.35;
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.15, 0.38, 4.2), bwWoodMat);
+        seg.position.set(localX, archY, 0);
+        seg.castShadow = true;
+        seg.receiveShadow = true;
+        bwGroup.add(seg);
+
+        // Timber railing posts & support pilings
+        [-1.95, 1.95].forEach((pz) => {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.25, 0.24), bwRailMat);
+          post.position.set(localX, archY + 0.72, pz);
+          bwGroup.add(post);
+
+          if (i % 2 === 0) {
+            const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, archY + 1.8, 6), bwRailMat);
+            piling.position.set(localX, (archY - 1.2) * 0.5, pz * 0.82);
+            bwGroup.add(piling);
+          }
+        });
+      }
+
+      // Continuous side handrails
+      [-1.95, 1.95].forEach((pz) => {
+        const railCurve = new THREE.QuadraticBezierCurve3(
+          new THREE.Vector3(-bwLen * 0.5, 1.25, pz),
+          new THREE.Vector3(0, 2.9, pz),
+          new THREE.Vector3(bwLen * 0.5, 1.25, pz)
+        );
+        const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 28, 0.12, 6, false), bwRailMat);
+        bwGroup.add(rail);
+      });
+
+      // Solid stone abutments anchored on dry land at both ends
+      [-bwLen * 0.5 - 1.5, bwLen * 0.5 + 1.5].forEach((ax) => {
+        const abut = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.9, 5.4), bwStoneMat);
+        abut.position.set(ax, -0.15, 0);
+        abut.receiveShadow = true;
+        bwGroup.add(abut);
+      });
+
+      this.groups.waterSports.add(bwGroup);
+      this.demAnchoredObjects.push({ obj: bwGroup, x: bwMidX, z: bwMidZ, yOffset: 0.83 });
 
       // 2. Real OSM Sports Courts (壘球場, 籃球場, 排球場, 溜冰場)
       DATA.leisures.forEach((l) => {
