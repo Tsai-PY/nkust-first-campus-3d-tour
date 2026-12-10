@@ -118,7 +118,9 @@ def build_dem_terrain(dem: dict, bounds: dict, col):
     bm.free()
 
     obj = bpy.data.objects.new("NKUST_DEM_Terrain", mesh)
-    sat_path = ROOT / "assets" / "maps" / "nkust_satellite.jpg"
+    sat_path = ROOT / "assets" / "maps" / "nkust_aerial.jpg"
+    if not sat_path.exists():
+        sat_path = ROOT / "assets" / "maps" / "nkust_satellite.jpg"
     if sat_path.exists():
         mat = bpy.data.materials.new(name="Terrain_Google_Satellite")
         mat.use_nodes = True
