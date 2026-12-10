@@ -166,7 +166,7 @@
         metalness: 0.02,
       });
 
-      const satTex = new THREE.TextureLoader().load("assets/maps/nkust_satellite.jpg", (loadedTex) => {
+      const satTex = new THREE.TextureLoader().load("assets/maps/nkust_aerial_4k.jpg", (loadedTex) => {
         this.applySatelliteWallTones(loadedTex.image);
         this.applyCleanSatelliteRoofTexture(loadedTex.image);
       });

@@ -2,6 +2,9 @@ gis_pipeline/BlenderGIS-master/
 data/osm_raw.json
 data/dwg_parsed.json
 data/nkust_first_campus.dwg
+assets/maps/NKFUST.jpg
+assets/maps/NKFUST.jgw
+assets/maps/NKFUST.prj
 .netlify/
 __pycache__/
 *.pyc

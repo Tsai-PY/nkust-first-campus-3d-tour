@@ -550,7 +550,7 @@
   const mmSatImg = new Image();
   let mmSatLoaded = false;
   mmSatImg.onload = () => { mmSatLoaded = true; };
-  mmSatImg.src = "assets/maps/nkust_satellite.jpg";
+  mmSatImg.src = "assets/maps/nkust_aerial_4k.jpg";
 
   function worldToMM(x, z) {
     const u = (x - MM_BOUNDS.minX) / (MM_BOUNDS.maxX - MM_BOUNDS.minX);
