@@ -907,36 +907,10 @@
     }
 
     buildWaterAndSports() {
-      // 1. Real Aerial Photo of 鴴池 (Artificial Ecological Lake) + Full-Span Wooden Bridge
+      // 1. 鴴池 (Ecological Lake shown directly from 4K aerial orthophoto) + Full-Span 3D Wooden Bridge
       const pondX = 8.0;
       const pondZ = 238.0;
-      const pondW = 216.0;
-      const pondD = 149.0;
       const pondY = this.getTerrainY(pondX, pondZ) + 0.48;
-
-      const pondTex = new THREE.TextureLoader().load("assets/maps/heng_pond.jpg");
-      pondTex.encoding = THREE.sRGBEncoding;
-      pondTex.anisotropy = 16;
-      pondTex.minFilter = THREE.LinearMipmapLinearFilter;
-      pondTex.magFilter = THREE.LinearFilter;
-
-      const pondGeo = new THREE.PlaneGeometry(pondW, pondD, 16, 12);
-      pondGeo.rotateX(-Math.PI / 2);
-      const pondMat = new THREE.MeshStandardMaterial({
-        map: pondTex,
-        color: 0xffffff,
-        roughness: 1.0,
-        metalness: 0.0,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      });
-      const pondMesh = new THREE.Mesh(pondGeo, pondMat);
-      pondMesh.position.set(pondX, pondY, pondZ);
-      pondMesh.receiveShadow = true;
-      this.waterMesh = pondMesh;
-      this.groups.waterSports.add(pondMesh);
-      this.demAnchoredObjects.push({ obj: pondMesh, x: pondX, z: pondZ, yOffset: 0.48 });
 
       // ① 木棧道 (Full-Span Wooden Bridge aligned exactly to the channel between main & small pond)
       const bwStart = { x: 2.0, z: 290.0 };  // SW dry land bank
@@ -1014,36 +988,10 @@
         this.groups.labels.add(sp);
       });
 
-      // 3. West Campus 400m Standard Athletic Track (運動場 — real photo texture)
+      // 3. West Campus 400m Standard Athletic Track (shown directly from 4K aerial orthophoto, label only)
       const trackX = -278;
       const trackZ = 205;
-      const trackW = 149.2;
-      const trackD = 202.0;
       const trackY = this.getTerrainY(trackX, trackZ) + 0.52;
-
-      const trackTex = new THREE.TextureLoader().load("assets/maps/athletic_track.jpg");
-      trackTex.encoding = THREE.sRGBEncoding;
-      trackTex.anisotropy = 16;
-      trackTex.minFilter = THREE.LinearMipmapLinearFilter;
-      trackTex.magFilter = THREE.LinearFilter;
-
-      const trackGeo = new THREE.PlaneGeometry(trackW, trackD, 12, 16);
-      trackGeo.rotateX(-Math.PI / 2);
-      const trackMat = new THREE.MeshStandardMaterial({
-        map: trackTex,
-        color: 0xffffff,
-        roughness: 1.0,
-        metalness: 0.0,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      });
-      const trackMesh = new THREE.Mesh(trackGeo, trackMat);
-      trackMesh.position.set(trackX, trackY, trackZ);
-      trackMesh.receiveShadow = true;
-
-      this.groups.waterSports.add(trackMesh);
-      this.demAnchoredObjects.push({ obj: trackMesh, x: trackX, z: trackZ, yOffset: 0.52 });
 
       const trackLabel = this.createLabelSprite("🏃 運動場（標準 400m 田徑場）", "rgba(154,52,18,0.88)", "#fdba74", 0.88);
       trackLabel.position.set(trackX, trackY + 9, trackZ);
