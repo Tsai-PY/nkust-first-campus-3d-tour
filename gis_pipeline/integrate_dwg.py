@@ -159,10 +159,7 @@ def main():
         nm = (ob.get("name") or "").strip()
         if nm in meta_by_name:
             osm_footprints.append({**meta_by_name[nm], "polygon": ob["polygon"], "centroid": ob["centroid"]})
-    # Append extra curated campus buildings (智慧防災, 污水處理廠, etc.)
-    for b in osm_campus:
-        if b.get("osm_id", 0) < 0:
-            osm_footprints.append(b)
+    # Do NOT re-add synthetic pre-DWG placeholder boxes (osm_id < 0) — real 1/1000 DWG covers that area accurately!
 
     # 1. Collect floor-count labels from 93110_T
     floor_labels = []
@@ -318,16 +315,29 @@ def main():
             })
         else:
             zone = "east" if cx >= 180 else ("west" if is_campus else "context")
+            # Map real 1/1000 DWG buildings in SE East Campus (south of 第五停車場) to their official names
+            se_name, se_code, se_en, se_desc = None, None, None, None
+            if 354 <= cx <= 385 and 215 <= cz <= 245 and lyr == "93110":
+                se_name = "南區毒化災中心暨環境教育展示中心"
+                se_code = "Env-C"
+                se_en = "Southern Toxic Disaster & Environmental Education Center"
+                se_desc = "依據官方校區平面圖與 1/1000 DWG 實測建置之「南區毒化災專業訓練中心」暨「高雄市環境教育資訊展示中心」。"
+            elif 315 <= cx <= 355 and 205 <= cz <= 265:
+                se_name = "智慧防災實作工場"
+                se_code = "D-Lab"
+                se_en = "Smart Disaster Prevention Workshop"
+                se_desc = "位於東校區南側第五停車場旁，依 1/1000 DWG 實測輪廓建置之智慧防災實作工場。"
+
             dwg_buildings.append({
                 "osm_id": int(f"93{idx:04d}"),
                 "dwg_layer": lyr,
                 "dwg_floors": raw_fl,
-                "name": f"{'校內附屬設施' if is_campus else '周邊實測建物'} ({raw_fl or lyr})",
-                "code": "設施" if is_campus else "周邊",
-                "en": "Campus Auxiliary Structure (DWG)" if is_campus else "Surrounding Building (DWG 1/1000)",
+                "name": se_name or f"{'校內附屬設施' if is_campus else '周邊實測建物'} ({raw_fl or lyr})",
+                "code": se_code or ("設施" if is_campus else "周邊"),
+                "en": se_en or ("Campus Auxiliary Structure (DWG)" if is_campus else "Surrounding Building (DWG 1/1000)"),
                 "zone": zone,
                 "zone_label": "東校區・教學研究區" if zone == "east" else ("西校區・運動休憩區" if zone == "west" else "周邊生活圈（DWG 1/1000）"),
-                "category": "facility" if is_campus else "context",
+                "category": "workshop" if se_name else ("facility" if is_campus else "context"),
                 "floors": floor_str,
                 "height": height,
                 "color": "#94a3b8" if lyr == "93130" else "#cbd5e1",
@@ -339,7 +349,7 @@ def main():
                 "lon": clon,
                 "polygon": closed_pts,
                 "holes": holes,
-                "desc": f"來自高雄科大第一校區 1/1000 實測 DWG 圖資（圖層 {lyr}，面積約 {int(area)} m²）。",
+                "desc": se_desc or f"來自高雄科大第一校區 1/1000 實測 DWG 圖資（圖層 {lyr}，面積約 {int(area)} m²）。",
                 "is_campus": is_campus,
                 "from_dwg": True,
             })
