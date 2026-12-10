@@ -39,6 +39,7 @@
       this.nightLights = [];
       this.windowMaterials = [];
       this.terrainMesh = null;
+      this.terrainTiles = [];
       this.terrainMatSat = null;
       this.terrainMatGreen = null;
       this.satTexture = null;
@@ -120,47 +121,6 @@
     }
 
     buildTerrain() {
-      const width = 2000;
-      const depth = 1350;
-      const segX = 96;
-      const segZ = 64;
-      const geo = new THREE.PlaneGeometry(width, depth, segX, segZ);
-      geo.rotateX(-Math.PI / 2);
-
-      // Center terrain over campus active extent (center approx X=170, Z=50)
-      const offsetX = 170;
-      const offsetZ = 50;
-      geo.translate(offsetX, 0, offsetZ);
-
-      const pos = geo.attributes.position;
-      const colors = new Float32Array(pos.count * 3);
-      const cLow = new THREE.Color("#4d7c4f");
-      const cMid = new THREE.Color("#5d8c52");
-      const cHigh = new THREE.Color("#709458");
-      const cPond = new THREE.Color("#3b6e5c");
-      const tmp = new THREE.Color();
-
-      for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i);
-        const z = pos.getZ(i);
-        const y = this.getTerrainY(x, z);
-        pos.setY(i, y);
-
-        const normH = Math.max(0, Math.min(1, (this.getRawElevation(x, z) - 11) / 17));
-        tmp.copy(cLow).lerp(cMid, Math.min(1, normH * 1.4));
-        if (normH > 0.55) tmp.lerp(cHigh, (normH - 0.55) * 1.5);
-
-        // Subtle tint near 鴴池
-        const dPond = Math.hypot(x - (-7), z - 239);
-        if (dPond < 95) tmp.lerp(cPond, (1 - dPond / 95) * 0.45);
-
-        colors[i * 3] = tmp.r;
-        colors[i * 3 + 1] = tmp.g;
-        colors[i * 3 + 2] = tmp.b;
-      }
-      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-      geo.computeVertexNormals();
-
       const matGreen = new THREE.MeshStandardMaterial({
         vertexColors: true,
         roughness: 0.92,
@@ -170,7 +130,6 @@
       const satTex = new THREE.TextureLoader().load("assets/maps/nkust_aerial_4k.jpg", (loadedTex) => {
         this.applySatelliteWallTones(loadedTex.image);
         this.applyCleanSatelliteRoofTexture(loadedTex.image);
-        this.applyHighwayInpaintedTerrainTexture(loadedTex.image);
       });
       satTex.encoding = THREE.sRGBEncoding;
       satTex.anisotropy = 16;
@@ -192,34 +151,159 @@
         metalness: 0.0,
       });
 
-      const matSat = new THREE.MeshStandardMaterial({
-        map: satTex,
-        color: 0xffffff,
-        roughness: 1.0,
-        metalness: 0.0,
-      });
-
       this.terrainMatGreen = matGreen;
-      this.terrainMatSat = matSat;
 
-      this.terrainMesh = new THREE.Mesh(geo, matSat);
-      this.terrainMesh.receiveShadow = true;
-      this.groups.terrain.add(this.terrainMesh);
+      // 2x2 Seamless Native 0.25 m/px (8000 x 5400 total) Ultra-HD Terrain Tile Grid
+      const tileW = 1000;
+      const tileD = 675;
+      const cLow = new THREE.Color("#4d7c4f");
+      const cMid = new THREE.Color("#5d8c52");
+      const cHigh = new THREE.Color("#709458");
+      const cPond = new THREE.Color("#3b6e5c");
+      const tmp = new THREE.Color();
+      const loader = new THREE.TextureLoader();
+
+      for (let ty = 0; ty < 2; ty++) {
+        for (let tx = 0; tx < 2; tx++) {
+          const minX = -830 + tx * tileW;
+          const minZ = -625 + ty * tileD;
+          const centerX = minX + tileW * 0.5;
+          const centerZ = minZ + tileD * 0.5;
+
+          const geo = new THREE.PlaneGeometry(tileW, tileD, 48, 32);
+          geo.rotateX(-Math.PI / 2);
+          geo.translate(centerX, 0, centerZ);
+
+          const pos = geo.attributes.position;
+          const colors = new Float32Array(pos.count * 3);
+          for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i);
+            const z = pos.getZ(i);
+            pos.setY(i, this.getTerrainY(x, z));
+
+            const normH = Math.max(0, Math.min(1, (this.getRawElevation(x, z) - 11) / 17));
+            tmp.copy(cLow).lerp(cMid, Math.min(1, normH * 1.4));
+            if (normH > 0.55) tmp.lerp(cHigh, (normH - 0.55) * 1.5);
+            const dPond = Math.hypot(x - (-7), z - 239);
+            if (dPond < 95) tmp.lerp(cPond, (1 - dPond / 95) * 0.45);
+            colors[i * 3] = tmp.r;
+            colors[i * 3 + 1] = tmp.g;
+            colors[i * 3 + 2] = tmp.b;
+          }
+          geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+          geo.computeVertexNormals();
+
+          const tileMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            roughness: 1.0,
+            metalness: 0.0,
+          });
+
+          const tileUrl = `assets/maps/tiles/tile_${tx}_${ty}.jpg`;
+          const tileTex = loader.load(tileUrl, (loaded) => {
+            if (ty === 1) {
+              this.inpaintHighwayOnTile(loaded.image, minX, minZ, tileW, tileD, tileMat);
+            }
+          });
+          tileTex.encoding = THREE.sRGBEncoding;
+          tileTex.anisotropy = 16;
+          tileTex.wrapS = THREE.ClampToEdgeWrapping;
+          tileTex.wrapT = THREE.ClampToEdgeWrapping;
+          tileTex.minFilter = THREE.LinearMipmapLinearFilter;
+          tileTex.magFilter = THREE.LinearFilter;
+          tileMat.map = tileTex;
+
+          const mesh = new THREE.Mesh(geo, tileMat);
+          mesh.receiveShadow = true;
+          this.groups.terrain.add(mesh);
+          this.terrainTiles.push({ mesh, satMat: tileMat });
+        }
+      }
 
       // Subtle GIS coordinate grid overlay
       const grid = new THREE.GridHelper(2000, 40, 0x38bdf8, 0x1e293b);
-      grid.position.set(offsetX, -0.3, offsetZ);
+      grid.position.set(170, -0.3, 50);
       grid.material.opacity = 0.12;
       grid.material.transparent = true;
       this.groups.terrain.add(grid);
     }
 
+    /** Inpaint National Highway No. 1 lanes underneath University Bridge directly on a 0.25m/px terrain tile */
+    inpaintHighwayOnTile(img, tileMinX, tileMinZ, tileW, tileD, targetMat) {
+      if (!img || !img.width || !img.height) return;
+      try {
+        const w = img.width;
+        const h = img.height;
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const src = new Uint8ClampedArray(imgData.data);
+        const dst = imgData.data;
+
+        const hx = 0.2668, hz = 0.9637;
+        const bx = 205.5, bz = 95.0;
+        const bux = 0.9734, buz = -0.2290;
+        const bnx = 0.2290, bnz = 0.9734;
+        const shiftDist = 26.0;
+
+        const minPx = Math.max(0, Math.floor(((125 - tileMinX) / tileW) * w));
+        const maxPx = Math.min(w - 1, Math.ceil(((285 - tileMinX) / tileW) * w));
+        const minPy = Math.max(0, Math.floor(((55 - tileMinZ) / tileD) * h));
+        const maxPy = Math.min(h - 1, Math.ceil(((140 - tileMinZ) / tileD) * h));
+
+        if (minPx >= maxPx || minPy >= maxPy) return;
+
+        for (let py = minPy; py <= maxPy; py++) {
+          const wz = tileMinZ + (py / h) * tileD;
+          for (let px = minPx; px <= maxPx; px++) {
+            const wx = tileMinX + (px / w) * tileW;
+            const dx = wx - bx;
+            const dz = wz - bz;
+            const along = dx * bux + dz * buz;
+            const across = dx * bnx + dz * bnz;
+            if (Math.abs(along) < 64.0 && Math.abs(across) < 14.5) {
+              const fAlong = Math.min(1.0, (64.0 - Math.abs(along)) / 6.0);
+              const fAcross = Math.min(1.0, (14.5 - Math.abs(across)) / 3.5);
+              const alpha = Math.max(0.0, Math.min(1.0, fAlong * fAcross));
+              const nWx = wx - hx * shiftDist, nWz = wz - hz * shiftDist;
+              const sWx = wx + hx * shiftDist, sWz = wz + hz * shiftDist;
+              const npx = Math.max(0, Math.min(w - 1, Math.round(((nWx - tileMinX) / tileW) * w)));
+              const npy = Math.max(0, Math.min(h - 1, Math.round(((nWz - tileMinZ) / tileD) * h)));
+              const spx = Math.max(0, Math.min(w - 1, Math.round(((sWx - tileMinX) / tileW) * w)));
+              const spy = Math.max(0, Math.min(h - 1, Math.round(((sWz - tileMinZ) / tileD) * h)));
+              const nIdx = (npy * w + npx) * 4;
+              const sIdx = (spy * w + spx) * 4;
+              const oIdx = (py * w + px) * 4;
+              const tMix = Math.max(0.0, Math.min(1.0, (across + 14.5) / 29.0));
+              dst[oIdx] = Math.round(src[oIdx] * (1 - alpha) + (src[nIdx] * (1 - tMix) + src[sIdx] * tMix) * alpha);
+              dst[oIdx + 1] = Math.round(src[oIdx + 1] * (1 - alpha) + (src[nIdx + 1] * (1 - tMix) + src[sIdx + 1] * tMix) * alpha);
+              dst[oIdx + 2] = Math.round(src[oIdx + 2] * (1 - alpha) + (src[nIdx + 2] * (1 - tMix) + src[sIdx + 2] * tMix) * alpha);
+            }
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = 16;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        targetMat.map = tex;
+        targetMat.needsUpdate = true;
+      } catch (e) {}
+    }
+
     setSatelliteOverlay(enabled) {
       this.satelliteEnabled = enabled;
-      if (this.terrainMesh) {
-        this.terrainMesh.material = enabled ? this.terrainMatSat : this.terrainMatGreen;
-        this.terrainMesh.material.needsUpdate = true;
-      }
+      this.terrainTiles.forEach((t) => {
+        t.mesh.material = enabled ? t.satMat : this.terrainMatGreen;
+        t.mesh.material.needsUpdate = true;
+      });
       // When satellite orthophoto is active, hide flat 2D road ribbons so real Google Satellite roads shine cleanly (keep 3D University Bridge group visible)
       this.groups.roads.children.forEach((child) => {
         if (child.isMesh) {
@@ -417,14 +501,14 @@
 
     updateDemScale(newScale) {
       this.demScale = newScale;
-      if (this.terrainMesh) {
-        const pos = this.terrainMesh.geometry.attributes.position;
+      this.terrainTiles.forEach((t) => {
+        const pos = t.mesh.geometry.attributes.position;
         for (let i = 0; i < pos.count; i++) {
           pos.setY(i, this.getTerrainY(pos.getX(i), pos.getZ(i)));
         }
         pos.needsUpdate = true;
-        this.terrainMesh.geometry.computeVertexNormals();
-      }
+        t.mesh.geometry.computeVertexNormals();
+      });
       this.demAnchoredObjects.forEach((item) => {
         item.obj.position.y = this.getTerrainY(item.x, item.z) + item.yOffset;
       });
@@ -912,72 +996,94 @@
       const pondZ = 238.0;
       const pondY = this.getTerrainY(pondX, pondZ) + 0.48;
 
-      // ① 木棧道 (Full-Span Wooden Bridge aligned exactly to the channel between main & small pond)
-      const bwStart = { x: 2.0, z: 290.0 };  // SW dry land bank
-      const bwEnd = { x: 56.0, z: 238.0 };   // NE dry land bank
-      const bwDx = bwEnd.x - bwStart.x;
-      const bwDz = bwEnd.z - bwStart.z;
-      const bwLen = Math.hypot(bwDx, bwDz);  // ~75.0 m
-      const bwMidX = (bwStart.x + bwEnd.x) * 0.5;
-      const bwMidZ = (bwStart.z + bwEnd.z) * 0.5;
-      const bwAngle = Math.atan2(bwDz, bwDx);
+      // ① 木棧道 (Curved Wooden Boardwalk following exact aerial photo / OSM 604483113 curve + weathered gray-brown wood color)
+      const bwCtrlPts = [
+        [46.38, 236.2],
+        [30.87, 253.63],
+        [24.26, 264.04],
+        [6.63, 276.64],
+        [-4.52, 283.82],
+      ];
+      const bwCurve = new THREE.CatmullRomCurve3(
+        bwCtrlPts.map(([x, z], idx) => {
+          const t = idx / (bwCtrlPts.length - 1);
+          const lift = 0.55 + Math.sin(t * Math.PI) * 0.45;
+          return new THREE.Vector3(x, this.getTerrainY(x, z) + lift, z);
+        })
+      );
 
       const bwGroup = new THREE.Group();
-      bwGroup.position.set(bwMidX, pondY + 0.35, bwMidZ);
-      bwGroup.rotation.y = -bwAngle;
+      // Weathered gray-brown driftwood timber colors sampled directly from aerial photo swatch
+      const bwWoodMat = new THREE.MeshStandardMaterial({ color: 0x8b877e, roughness: 0.88, metalness: 0.02 });
+      const bwRailMat = new THREE.MeshStandardMaterial({ color: 0x6e6a62, roughness: 0.85, metalness: 0.04 });
+      const bwPilingMat = new THREE.MeshStandardMaterial({ color: 0x5c5851, roughness: 0.9 });
 
-      const bwWoodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.82 });
-      const bwRailMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
-      const bwStoneMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.88 });
+      const steps = 36;
+      const bwWidth = 2.6;
+      const leftRailPts = [];
+      const rightRailPts = [];
 
-      // Segmented gently arched wooden boardwalk deck so both ends touch land smoothly
-      const segs = 22;
-      const segLen = bwLen / segs;
-      for (let i = 0; i < segs; i++) {
-        const t = (i + 0.5) / segs;
-        const localX = (t - 0.5) * bwLen;
-        const archY = Math.sin(t * Math.PI) * 1.35;
-        const seg = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.15, 0.38, 4.2), bwWoodMat);
-        seg.position.set(localX, archY, 0);
-        seg.castShadow = true;
-        seg.receiveShadow = true;
-        bwGroup.add(seg);
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const p = bwCurve.getPointAt(t);
+        const tan = bwCurve.getTangentAt(t).normalize();
+        const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
 
-        // Timber railing posts & support pilings
-        [-1.95, 1.95].forEach((pz) => {
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.25, 0.24), bwRailMat);
-          post.position.set(localX, archY + 0.72, pz);
-          bwGroup.add(post);
+        leftRailPts.push(new THREE.Vector3(p.x - right.x * (bwWidth * 0.46), p.y + 0.95, p.z - right.z * (bwWidth * 0.46)));
+        rightRailPts.push(new THREE.Vector3(p.x + right.x * (bwWidth * 0.46), p.y + 0.95, p.z + right.z * (bwWidth * 0.46)));
 
-          if (i % 2 === 0) {
-            const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, archY + 1.8, 6), bwRailMat);
-            piling.position.set(localX, (archY - 1.2) * 0.5, pz * 0.82);
+        if (i < steps) {
+          const pNext = bwCurve.getPointAt((i + 1) / steps);
+          const mid = new THREE.Vector3().addVectors(p, pNext).multiplyScalar(0.5);
+          const segLen = p.distanceTo(pNext);
+          const yaw = Math.atan2(pNext.x - p.x, pNext.z - p.z);
+
+          const plank = new THREE.Mesh(new THREE.BoxGeometry(bwWidth, 0.24, segLen + 0.12), bwWoodMat);
+          plank.position.copy(mid);
+          plank.rotation.y = yaw;
+          plank.castShadow = true;
+          plank.receiveShadow = true;
+          bwGroup.add(plank);
+        }
+
+        // Posts & water pilings along curve
+        if (i % 3 === 0) {
+          [-1, 1].forEach((side) => {
+            const ox = right.x * (bwWidth * 0.46) * side;
+            const oz = right.z * (bwWidth * 0.46) * side;
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.0, 0.16), bwRailMat);
+            post.position.set(p.x + ox, p.y + 0.48, p.z + oz);
+            bwGroup.add(post);
+
+            const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 1.4, 6), bwPilingMat);
+            piling.position.set(p.x + ox * 0.85, p.y - 0.72, p.z + oz * 0.85);
             bwGroup.add(piling);
-          }
-        });
+          });
+        }
       }
 
-      // Continuous side handrails
-      [-1.95, 1.95].forEach((pz) => {
-        const railCurve = new THREE.QuadraticBezierCurve3(
-          new THREE.Vector3(-bwLen * 0.5, 1.25, pz),
-          new THREE.Vector3(0, 2.9, pz),
-          new THREE.Vector3(bwLen * 0.5, 1.25, pz)
-        );
-        const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 28, 0.12, 6, false), bwRailMat);
+      // Continuous curved side handrails
+      [leftRailPts, rightRailPts].forEach((pts) => {
+        const railCurve = new THREE.CatmullRomCurve3(pts);
+        const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 36, 0.08, 6, false), bwRailMat);
         bwGroup.add(rail);
       });
 
-      // Solid stone abutments anchored on dry land at both ends
-      [-bwLen * 0.5 - 1.5, bwLen * 0.5 + 1.5].forEach((ax) => {
-        const abut = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.9, 5.4), bwStoneMat);
-        abut.position.set(ax, -0.15, 0);
-        abut.receiveShadow = true;
-        bwGroup.add(abut);
+      // Two small viewing bump-out balconies matching the aerial photo
+      [0.24, 0.68].forEach((bt, idx) => {
+        const bp = bwCurve.getPointAt(bt);
+        const btan = bwCurve.getTangentAt(bt).normalize();
+        const bright = new THREE.Vector3(-btan.z, 0, btan.x).normalize();
+        const side = idx === 0 ? 1 : -1;
+        const deckOut = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.24, 3.4), bwWoodMat);
+        deckOut.position.set(bp.x + bright.x * 2.0 * side, bp.y, bp.z + bright.z * 2.0 * side);
+        deckOut.rotation.y = Math.atan2(btan.x, btan.z);
+        deckOut.castShadow = true;
+        deckOut.receiveShadow = true;
+        bwGroup.add(deckOut);
       });
 
       this.groups.waterSports.add(bwGroup);
-      this.demAnchoredObjects.push({ obj: bwGroup, x: bwMidX, z: bwMidZ, yOffset: 0.83 });
 
       // 2. Real OSM Sports Courts & Parks — Labels Only (no artificial solid-color blocks covering Google Satellite imagery)
       DATA.leisures.forEach((l) => {
