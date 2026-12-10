@@ -1,5 +1,7 @@
 gis_pipeline/BlenderGIS-master/
 data/osm_raw.json
+data/dwg_parsed.json
+data/nkust_first_campus.dwg
 .netlify/
 __pycache__/
 *.pyc

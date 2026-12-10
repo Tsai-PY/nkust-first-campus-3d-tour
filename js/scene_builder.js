@@ -26,6 +26,7 @@
         labels: new THREE.Group(),
         traffic: new THREE.Group(),
         route: new THREE.Group(),
+        dwgCad: new THREE.Group(),
       };
 
       Object.values(this.groups).forEach((g) => this.scene.add(g));
@@ -91,6 +92,30 @@
       this.buildGatesAndPOIs();
       this.buildTrees();
       this.buildHighwayTraffic();
+      this.buildDwgCadOverlay();
+    }
+
+    buildDwgCadOverlay() {
+      const lines = DATA.dwg_lines || [];
+      if (!lines.length) return;
+      const positions = [];
+      lines.forEach((ln) => {
+        const pts = ln.points;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const [x0, z0] = pts[i];
+          const [x1, z1] = pts[i + 1];
+          positions.push(
+            x0, this.getTerrainY(x0, z0) + 0.72, z0,
+            x1, this.getTerrainY(x1, z1) + 0.72, z1
+          );
+        }
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      const mat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72 });
+      const segs = new THREE.LineSegments(geo, mat);
+      this.groups.dwgCad.add(segs);
+      this.groups.dwgCad.visible = false; // Toggleable in GIS Layers tab
     }
 
     buildTerrain() {
@@ -520,8 +545,8 @@
           this.demAnchoredObjects.push({ obj: this.makerRing, x: cx, z: cz, yOffset: 0.6 });
         }
 
-        // Add floating 3D label for campus buildings (avoid duplicate labels on multi-block dorms)
-        if (b.is_campus && !labeledNames.has(b.name)) {
+        // Add floating 3D label for named campus buildings (skip generic auxiliary sheds)
+        if (b.is_campus && b.code !== "設施" && !labeledNames.has(b.name)) {
           labeledNames.add(b.name);
           const tag = b.name === "圖書資訊大樓" ? "J棟 圖資大樓・B1創夢工場" : `${b.code} ${b.name}`;
           const border = b.name === "圖書資訊大樓" ? "#fb7185" : b.zone === "east" ? "#38bdf8" : "#34d399";

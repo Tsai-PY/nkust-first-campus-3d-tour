@@ -716,6 +716,7 @@
     "lyr-art": "art",
     "lyr-traffic": "traffic",
     "lyr-poi": "poi",
+    "lyr-dwg-cad": "dwgCad",
   };
   Object.entries(layerMap).forEach(([elId, grpKey]) => {
     document.getElementById(elId).addEventListener("change", (e) => {
