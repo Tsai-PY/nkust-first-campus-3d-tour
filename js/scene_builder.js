@@ -447,6 +447,20 @@
         }
         shape.closePath();
 
+        // Support real interior courtyard holes from 1/1000 DWG HATCH (93110h)
+        if (Array.isArray(b.holes) && b.holes.length > 0) {
+          b.holes.forEach((hPts) => {
+            if (!hPts || hPts.length < 3) return;
+            const holePath = new THREE.Path();
+            holePath.moveTo(hPts[0][0], -hPts[0][1]);
+            for (let i = 1; i < hPts.length; i++) {
+              holePath.lineTo(hPts[i][0], -hPts[i][1]);
+            }
+            holePath.closePath();
+            shape.holes.push(holePath);
+          });
+        }
+
         const height = b.height || 16;
         const extrudeGeo = new THREE.ExtrudeGeometry(shape, {
           depth: height,

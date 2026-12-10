@@ -102,15 +102,67 @@ def parse_floor_text(txt: str):
     return floors, mat
 
 
+def extract_hatch_loops(hatch_ent):
+    """Extract closed polygon loops from a LibreDWG HATCH entity (vertices or edge chains)."""
+    loops = []
+    for bp in hatch_ent.get("boundaryPaths") or []:
+        raw_pts = []
+        if bp.get("vertices"):
+            raw_pts = [(v["x"], v["y"]) for v in bp["vertices"] if "x" in v and "y" in v]
+        elif bp.get("edges"):
+            for ed in bp["edges"]:
+                sp = ed.get("start") or ed.get("startPoint")
+                if sp and "x" in sp and "y" in sp:
+                    raw_pts.append((sp["x"], sp["y"]))
+                ep = ed.get("end") or ed.get("endPoint")
+                if ep and "x" in ep and "y" in ep:
+                    raw_pts.append((ep["x"], ep["y"]))
+        if len(raw_pts) < 3:
+            continue
+        pts, lats, lons = [], [], []
+        for vx, vy in raw_pts:
+            lx, lz, lat, lon = twd97_to_local(vx, vy)
+            if not pts or math.hypot(lx - pts[-1][0], lz - pts[-1][1]) > 0.15:
+                pts.append([lx, lz])
+                lats.append(lat)
+                lons.append(lon)
+        if len(pts) >= 3 and math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 0.2:
+            pts.pop()
+            lats.pop()
+            lons.pop()
+        if len(pts) >= 3:
+            area = poly_area(pts)
+            if area >= 12.0:
+                loops.append((area, pts, lats, lons))
+    loops.sort(key=lambda item: -item[0])
+    return loops
+
+
 def main():
     dwg = json.loads(DWG_JSON.read_text(encoding="utf-8"))
     bundle = json.loads(BUNDLE_JSON.read_text(encoding="utf-8"))
     ents = dwg["entities"]
 
+    # Load clean OSM campus metadata from original nuk/nkust catalog if available
+    orig_gis = json.loads((DATA_DIR / "nkust_gis_data.json").read_text(encoding="utf-8"))
     # Keep existing OSM campus building catalog for semantic matching (names, codes, descriptions, styles)
-    osm_campus = [b for b in bundle["buildings"] if b.get("is_campus")]
-    # Keep admin building OSM footprint untouched so its exact photo front facade stays pixel-aligned,
-    # or match DWG admin building too. Actually let's check DWG admin building vs OSM admin building!
+    osm_campus = []
+    seen_osm = set()
+    for b in bundle["buildings"]:
+        if b.get("is_campus") and b.get("code") != "設施" and b["name"] not in seen_osm:
+            seen_osm.add(b["name"])
+            osm_campus.append(b)
+    # Also ensure every original OSM named campus polygon is included for accurate spatial matching
+    meta_by_name = {b["name"]: b for b in osm_campus}
+    osm_footprints = []
+    for ob in orig_gis.get("buildings", []):
+        nm = (ob.get("name") or "").strip()
+        if nm in meta_by_name:
+            osm_footprints.append({**meta_by_name[nm], "polygon": ob["polygon"], "centroid": ob["centroid"]})
+    # Append extra curated campus buildings (智慧防災, 污水處理廠, etc.)
+    for b in osm_campus:
+        if b.get("osm_id", 0) < 0:
+            osm_footprints.append(b)
 
     # 1. Collect floor-count labels from 93110_T
     floor_labels = []
@@ -127,80 +179,94 @@ def main():
 
     print(f"[DWG] Loaded {len(floor_labels)} floor-count labels from 93110_T.")
 
-    # 2. Extract survey-grade 93110 (RC buildings) and 93130 (metal/canopy/auxiliary structures)
+    # 2. Gather building candidates:
+    #    (a) ALL 213 closed 93110h HATCH boundaries (exact main wings + courtyard holes!)
+    #    (b) Closed 93130 LWPOLYLINEs (steel/canopy/solar carports)
+    candidates = []
+    for idx, e in enumerate(ents):
+        if e.get("type") == "HATCH" and e.get("layer") == "93110h":
+            loops = extract_hatch_loops(e)
+            if not loops:
+                continue
+            outer_area, outer_pts, outer_lats, outer_lons = loops[0]
+            if outer_area < 18.0:
+                continue
+            holes = []
+            for h_area, h_pts, _, _ in loops[1:]:
+                # Only keep genuine architectural courtyard holes (>= 45 m2 and strictly smaller than outer ring);
+                # skip duplicate outer loops and tiny text-box hatch cutouts!
+                if h_area < 45.0 or h_area > outer_area * 0.80:
+                    continue
+                h_cx = sum(p[0] for p in h_pts) / len(h_pts)
+                h_cz = sum(p[1] for p in h_pts) / len(h_pts)
+                if point_in_poly(h_cx, h_cz, outer_pts):
+                    holes.append(h_pts + [h_pts[0]])
+            candidates.append(("93110", idx, outer_area, outer_pts, outer_lats, outer_lons, holes))
+        elif e.get("type") == "LWPOLYLINE" and e.get("layer") == "93130":
+            verts = e.get("vertices") or []
+            if len(verts) < 3:
+                continue
+            is_closed = bool(e.get("flag", 0) & 512) or (
+                math.hypot(verts[0]["x"] - verts[-1]["x"], verts[0]["y"] - verts[-1]["y"]) < 1.0
+            )
+            if not is_closed:
+                continue
+            pts, lats, lons = [], [], []
+            for v in verts:
+                lx, lz, lat, lon = twd97_to_local(v["x"], v["y"])
+                if not pts or math.hypot(lx - pts[-1][0], lz - pts[-1][1]) > 0.15:
+                    pts.append([lx, lz])
+                    lats.append(lat)
+                    lons.append(lon)
+            if len(pts) < 3:
+                continue
+            area = poly_area(pts)
+            if area >= 22.0:
+                candidates.append(("93130", idx, area, pts, lats, lons, []))
+
     dwg_buildings = []
     matched_campus_names = set()
 
-    for idx, e in enumerate(ents):
-        if e.get("type") != "LWPOLYLINE":
-            continue
-        lyr = e.get("layer", "")
-        if lyr not in ("93110", "93130"):
-            continue
-        verts = e.get("vertices") or []
-        if len(verts) < 3:
-            continue
-
-        # Only extrude genuinely CLOSED building polygons (flag & 512 in LibreDWG, or start/end gap < 1.0m)
-        # Skipping open polylines prevents bridging across green courtyards/trees!
-        is_closed = bool(e.get("flag", 0) & 512) or (
-            math.hypot(verts[0]["x"] - verts[-1]["x"], verts[0]["y"] - verts[-1]["y"]) < 1.0
-        )
-        if not is_closed:
-            continue
-
-        pts = []
-        lats, lons = [], []
-        for v in verts:
-            lx, lz, lat, lon = twd97_to_local(v["x"], v["y"])
-            if not pts or math.hypot(lx - pts[-1][0], lz - pts[-1][1]) > 0.15:
-                pts.append([lx, lz])
-                lats.append(lat)
-                lons.append(lon)
-        if len(pts) < 3:
-            continue
-        area = poly_area(pts)
-        if area < 18.0:
-            continue
-
+    for lyr, idx, area, pts, lats, lons, holes in candidates:
         cx = round(sum(p[0] for p in pts) / len(pts), 2)
         cz = round(sum(p[1] for p in pts) / len(pts), 2)
         clat = round(sum(lats) / len(lats), 6)
         clon = round(sum(lons) / len(lons), 6)
 
-        # Match floor count from 93110_T
+        # Match floor count from 93110_T (excluding labels inside courtyard holes)
         floors = None
         raw_fl = ""
         if lyr == "93110":
-            inside_lbls = [fl for fl in floor_labels if point_in_poly(fl["x"], fl["z"], pts)]
+            inside_lbls = [
+                fl for fl in floor_labels
+                if point_in_poly(fl["x"], fl["z"], pts)
+                and not any(point_in_poly(fl["x"], fl["z"], h) for h in holes)
+            ]
             if inside_lbls:
                 best = max(inside_lbls, key=lambda f: f["floors"])
                 floors = best["floors"]
                 raw_fl = best["raw"]
             else:
-                # Nearest label within 10m
-                near = [fl for fl in floor_labels if math.hypot(fl["x"] - cx, fl["z"] - cz) < 10.0]
+                near = [fl for fl in floor_labels if math.hypot(fl["x"] - cx, fl["z"] - cz) < 12.0]
                 if near:
                     best = min(near, key=lambda f: math.hypot(f["x"] - cx, f["z"] - cz))
                     floors = best["floors"]
                     raw_fl = best["raw"]
 
-        # Spatially match to official NKUST campus building metadata
+        # Spatially match to official NKUST campus building metadata (check centroid OR any vertex inside OSM footprint)
         matched_osm = None
-        for ob in osm_campus:
-            if point_in_poly(cx, cz, ob["polygon"]):
+        for ob in osm_footprints:
+            if point_in_poly(cx, cz, ob["polygon"]) or any(point_in_poly(p[0], p[1], ob["polygon"]) for p in pts[::max(1, len(pts)//8)]):
                 matched_osm = ob
                 break
         if matched_osm is None:
-            # Check within 22m of an OSM campus building centroid or vertex
-            best_d = 26.0
-            for ob in osm_campus:
+            best_d = 28.0
+            for ob in osm_footprints:
                 d = math.hypot(cx - ob["centroid"][0], cz - ob["centroid"][1])
                 if d < best_d:
                     best_d = d
                     matched_osm = ob
 
-        # Determine if inside campus active zone
         in_east_campus = (220 <= cx <= 985 and -395 <= cz <= 285)
         in_west_campus = (-430 <= cx <= 95 and -160 <= cz <= 415)
         is_campus = matched_osm is not None or in_east_campus or in_west_campus
@@ -217,15 +283,12 @@ def main():
                 floor_str = matched_osm["floors"]
             else:
                 height = 11.4
-                floor_str = "地上 3 層 (DWG 93110)"
+                floor_str = "地上 3 層 (DWG 93110h)"
 
-        # Close polygon cleanly
         closed_pts = pts + [pts[0]]
 
         if matched_osm:
             matched_campus_names.add(matched_osm["name"])
-            # For 行政大樓, keep OSM polygon for the main body so its exact photo facade aligns,
-            # and skip duplicate DWG overlap on 行政大樓 main block
             if matched_osm["name"] == "行政大樓" and area > 800:
                 continue
             dwg_buildings.append({
@@ -248,7 +311,8 @@ def main():
                 "lat": clat,
                 "lon": clon,
                 "polygon": closed_pts,
-                "desc": f"{matched_osm['desc']}（已套用 1/1000 DWG 實測輪廓與樓層高程，面積約 {int(area)} m²）",
+                "holes": holes,
+                "desc": f"{matched_osm['desc'].split('（已套用')[0]}（已套用 1/1000 DWG 實測輪廓與樓層高程，面積約 {int(area)} m²）",
                 "is_campus": True,
                 "from_dwg": True,
             })
@@ -274,13 +338,14 @@ def main():
                 "lat": clat,
                 "lon": clon,
                 "polygon": closed_pts,
+                "holes": holes,
                 "desc": f"來自高雄科大第一校區 1/1000 實測 DWG 圖資（圖層 {lyr}，面積約 {int(area)} m²）。",
                 "is_campus": is_campus,
                 "from_dwg": True,
             })
 
     # Re-add 行政大樓 (for exact front facade photo) and any OSM campus building not covered by DWG
-    for ob in osm_campus:
+    for ob in osm_footprints:
         if ob["name"] == "行政大樓" or ob["name"] not in matched_campus_names:
             dwg_buildings.append(ob)
 
