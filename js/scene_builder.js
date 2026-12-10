@@ -43,6 +43,7 @@
       this.terrainMatGreen = null;
       this.satTexture = null;
       this.satRoofMat = null;
+      this.bridgeDeckMat = null;
       this.satelliteEnabled = true;
       this.buildingSatEnabled = true;
       this.buildingMeshEntries = [];
@@ -169,6 +170,7 @@
       const satTex = new THREE.TextureLoader().load("assets/maps/nkust_aerial_4k.jpg", (loadedTex) => {
         this.applySatelliteWallTones(loadedTex.image);
         this.applyCleanSatelliteRoofTexture(loadedTex.image);
+        this.applyHighwayInpaintedTerrainTexture(loadedTex.image);
       });
       satTex.anisotropy = 16;
       satTex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -180,6 +182,13 @@
         color: 0xffffff,
         roughness: 0.72,
         metalness: 0.05,
+      });
+
+      this.bridgeDeckMat = new THREE.MeshStandardMaterial({
+        map: satTex,
+        color: 0xffffff,
+        roughness: 0.78,
+        metalness: 0.04,
       });
 
       const matSat = new THREE.MeshStandardMaterial({
@@ -216,6 +225,95 @@
           child.visible = !enabled;
         }
       });
+    }
+
+    /** Inpaint the ground terrain under University Bridge using adjacent National Highway No. 1 lane pixels */
+    applyHighwayInpaintedTerrainTexture(img) {
+      if (!img || !img.width || !img.height || !this.terrainMatSat) return;
+      try {
+        const w = img.width;
+        const h = img.height;
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const src = new Uint8ClampedArray(imgData.data);
+        const dst = imgData.data;
+
+        // Highway No. 1 unit direction vector at University Bridge (N -> S)
+        const hx = 0.2668;
+        const hz = 0.9637;
+        // Bridge center & orientation (W -> E)
+        const bx = 205.5;
+        const bz = 95.0;
+        const bux = 0.9734;
+        const buz = -0.2290;
+        const bnx = 0.2290;
+        const bnz = 0.9734;
+
+        const minPx = Math.max(0, Math.floor(((125 + 830) / 2000) * w));
+        const maxPx = Math.min(w - 1, Math.ceil(((285 + 830) / 2000) * w));
+        const minPy = Math.max(0, Math.floor(((55 + 625) / 1350) * h));
+        const maxPy = Math.min(h - 1, Math.ceil(((140 + 625) / 1350) * h));
+
+        const shiftDist = 26.0; // Sample clean highway lanes 26m north & south of the bridge
+
+        for (let py = minPy; py <= maxPy; py++) {
+          const wz = -625.0 + (py / h) * 1350.0;
+          for (let px = minPx; px <= maxPx; px++) {
+            const wx = -830.0 + (px / w) * 2000.0;
+            const dx = wx - bx;
+            const dz = wz - bz;
+            const along = dx * bux + dz * buz;
+            const across = dx * bnx + dz * bnz;
+
+            if (Math.abs(along) < 64.0 && Math.abs(across) < 14.5) {
+              // Smooth feather at edges
+              const fAlong = Math.min(1.0, (64.0 - Math.abs(along)) / 6.0);
+              const fAcross = Math.min(1.0, (14.5 - Math.abs(across)) / 3.5);
+              const alpha = Math.max(0.0, Math.min(1.0, fAlong * fAcross));
+
+              // Sample clean highway pixels north & south along the exact highway lane vector
+              const nWx = wx - hx * shiftDist;
+              const nWz = wz - hz * shiftDist;
+              const sWx = wx + hx * shiftDist;
+              const sWz = wz + hz * shiftDist;
+
+              const npx = Math.max(0, Math.min(w - 1, Math.round(((nWx + 830.0) / 2000.0) * w)));
+              const npy = Math.max(0, Math.min(h - 1, Math.round(((nWz + 625.0) / 1350.0) * h)));
+              const spx = Math.max(0, Math.min(w - 1, Math.round(((sWx + 830.0) / 2000.0) * w)));
+              const spy = Math.max(0, Math.min(h - 1, Math.round(((sWz + 625.0) / 1350.0) * h)));
+
+              const nIdx = (npy * w + npx) * 4;
+              const sIdx = (spy * w + spx) * 4;
+              const oIdx = (py * w + px) * 4;
+
+              // Cross-fade north & south highway samples across the bridge width
+              const tMix = Math.max(0.0, Math.min(1.0, (across + 14.5) / 29.0));
+              const rNew = src[nIdx] * (1 - tMix) + src[sIdx] * tMix;
+              const gNew = src[nIdx + 1] * (1 - tMix) + src[sIdx + 1] * tMix;
+              const bNew = src[nIdx + 2] * (1 - tMix) + src[sIdx + 2] * tMix;
+
+              dst[oIdx] = Math.round(src[oIdx] * (1 - alpha) + rNew * alpha);
+              dst[oIdx + 1] = Math.round(src[oIdx + 1] * (1 - alpha) + gNew * alpha);
+              dst[oIdx + 2] = Math.round(src[oIdx + 2] * (1 - alpha) + bNew * alpha);
+            }
+          }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+        const groundTex = new THREE.CanvasTexture(canvas);
+        groundTex.anisotropy = 16;
+        groundTex.minFilter = THREE.LinearMipmapLinearFilter;
+        groundTex.magFilter = THREE.LinearFilter;
+        this.terrainMatSat.map = groundTex;
+        this.terrainMatSat.needsUpdate = true;
+      } catch (e) {
+        // Fallback silently if canvas is tainted
+      }
     }
 
     /** Build a dedicated roof texture from Google Satellite with all green tree/foliage overhang pixels neutralized to clean concrete gray */
@@ -668,27 +766,36 @@
       bridgeGroup.position.set(bridgeMid.x, Math.max(bStart.y, bEnd.y) + 7.5, bridgeMid.z);
       bridgeGroup.rotation.y = -angle;
 
-      // Main bridge deck
+      // Main bridge deck structural body
       const deckMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65 });
       const deck = new THREE.Mesh(new THREE.BoxGeometry(spanLen + 14, 1.4, 14.5), deckMat);
       deck.castShadow = true;
       deck.receiveShadow = true;
       bridgeGroup.add(deck);
 
-      // Asphalt surface + bike lane strip
-      const asphalt = new THREE.Mesh(
-        new THREE.BoxGeometry(spanLen + 14, 0.15, 11.2),
-        new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 })
-      );
-      asphalt.position.y = 0.78;
-      bridgeGroup.add(asphalt);
+      // Project real 4K aerial orthophoto of University Bridge directly onto top deck surface
+      const projectBridgeSurfaceUVs = (planeMesh) => {
+        bridgeGroup.updateMatrixWorld(true);
+        planeMesh.updateMatrixWorld(true);
+        const pos = planeMesh.geometry.attributes.position;
+        const uv = planeMesh.geometry.attributes.uv;
+        const v = new THREE.Vector3();
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(planeMesh.matrixWorld);
+          const u = (v.x - (-830.0)) / 2000.0;
+          const vv = 1.0 - (v.z - (-625.0)) / 1350.0;
+          uv.setXY(i, u, vv);
+        }
+        uv.needsUpdate = true;
+      };
 
-      const bikeLane = new THREE.Mesh(
-        new THREE.BoxGeometry(spanLen + 14, 0.18, 2.2),
-        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.7 })
-      );
-      bikeLane.position.set(0, 0.8, 4.4);
-      bridgeGroup.add(bikeLane);
+      const deckTopGeo = new THREE.PlaneGeometry(spanLen + 14, 14.2, 24, 6);
+      deckTopGeo.rotateX(-Math.PI / 2);
+      const deckTopMesh = new THREE.Mesh(deckTopGeo, this.bridgeDeckMat);
+      deckTopMesh.position.y = 0.74;
+      deckTopMesh.receiveShadow = true;
+      bridgeGroup.add(deckTopMesh);
+      projectBridgeSurfaceUVs(deckTopMesh);
 
       // Twin iconic white structural arches & suspender cables
       const archMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.3 });
@@ -714,12 +821,20 @@
         }
       });
 
-      // Approach ramps at both ends
+      // Approach ramps at both ends (also textured with real 4K aerial bridge approach imagery)
       [-1, 1].forEach((dir) => {
         const ramp = new THREE.Mesh(new THREE.BoxGeometry(28, 1.2, 13.5), deckMat);
         ramp.position.set(dir * (spanLen * 0.5 + 16), -3.8, 0);
         ramp.rotation.z = -dir * 0.27;
         bridgeGroup.add(ramp);
+
+        const rampTopGeo = new THREE.PlaneGeometry(28, 13.3, 8, 4);
+        rampTopGeo.rotateX(-Math.PI / 2);
+        const rampTop = new THREE.Mesh(rampTopGeo, this.bridgeDeckMat);
+        rampTop.position.set(dir * (spanLen * 0.5 + 16), -3.14, 0);
+        rampTop.rotation.z = -dir * 0.27;
+        bridgeGroup.add(rampTop);
+        projectBridgeSurfaceUVs(rampTop);
       });
 
       // Bridge pillars
