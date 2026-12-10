@@ -172,6 +172,7 @@
         this.applyCleanSatelliteRoofTexture(loadedTex.image);
         this.applyHighwayInpaintedTerrainTexture(loadedTex.image);
       });
+      satTex.encoding = THREE.sRGBEncoding;
       satTex.anisotropy = 16;
       satTex.minFilter = THREE.LinearMipmapLinearFilter;
       satTex.magFilter = THREE.LinearFilter;
@@ -180,22 +181,22 @@
       this.satRoofMat = new THREE.MeshStandardMaterial({
         map: satTex,
         color: 0xffffff,
-        roughness: 0.72,
-        metalness: 0.05,
+        roughness: 1.0,
+        metalness: 0.0,
       });
 
       this.bridgeDeckMat = new THREE.MeshStandardMaterial({
         map: satTex,
         color: 0xffffff,
-        roughness: 0.78,
-        metalness: 0.04,
+        roughness: 1.0,
+        metalness: 0.0,
       });
 
       const matSat = new THREE.MeshStandardMaterial({
         map: satTex,
         color: 0xffffff,
-        roughness: 0.9,
-        metalness: 0.02,
+        roughness: 1.0,
+        metalness: 0.0,
       });
 
       this.terrainMatGreen = matGreen;
@@ -306,6 +307,7 @@
 
         ctx.putImageData(imgData, 0, 0);
         const groundTex = new THREE.CanvasTexture(canvas);
+        groundTex.encoding = THREE.sRGBEncoding;
         groundTex.anisotropy = 16;
         groundTex.minFilter = THREE.LinearMipmapLinearFilter;
         groundTex.magFilter = THREE.LinearFilter;
@@ -339,6 +341,7 @@
         }
         ctx.putImageData(imgData, 0, 0);
         const cleanRoofTex = new THREE.CanvasTexture(canvas);
+        cleanRoofTex.encoding = THREE.sRGBEncoding;
         cleanRoofTex.anisotropy = 16;
         cleanRoofTex.minFilter = THREE.LinearMipmapLinearFilter;
         cleanRoofTex.magFilter = THREE.LinearFilter;
@@ -428,63 +431,99 @@
     }
 
     createWindowTexture(baseHex, isNight = false, isBrick = false) {
+      // 1 vertical tile = exactly 1 floor (3.8m), 1 horizontal tile = 1 structural window bay (4.5m)
+      const W = 256;
+      const H = 256;
       const canvas = document.createElement("canvas");
-      canvas.width = 128;
-      canvas.height = 128;
+      canvas.width = W;
+      canvas.height = H;
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = baseHex;
-      ctx.fillRect(0, 0, 128, 128);
+      ctx.fillRect(0, 0, W, H);
 
       if (isBrick) {
         // Warm terracotta ceramic brick-tile courses (二丁掛陶磚) matching NKUST F/B/R buildings
-        for (let row = 0; row < 32; row++) {
-          const y = row * 4;
+        const rows = 16;
+        const rowH = H / rows;
+        for (let row = 0; row < rows; row++) {
+          const y = row * rowH;
           ctx.fillStyle = row % 2 === 0 ? "rgba(182, 118, 86, 0.24)" : "rgba(232, 178, 146, 0.16)";
-          ctx.fillRect(0, y, 128, 3);
-          ctx.fillStyle = "rgba(120, 74, 52, 0.22)";
-          ctx.fillRect(0, y + 3, 128, 1);
-          const offset = (row % 2) * 8;
-          for (let x = offset; x < 128; x += 16) {
-            ctx.fillRect(x, y, 1, 4);
+          ctx.fillRect(0, y, W, rowH - 2);
+          ctx.fillStyle = "rgba(110, 66, 46, 0.28)";
+          ctx.fillRect(0, y + rowH - 2, W, 2);
+          const offset = (row % 2) * 24;
+          for (let x = offset; x < W; x += 48) {
+            ctx.fillRect(x, y, 2, rowH);
           }
         }
-        // Subtle architectural floor cornice band
-        ctx.fillStyle = "rgba(140, 88, 62, 0.35)";
-        for (let y = 0; y < 128; y += 26) {
-          ctx.fillRect(0, y, 128, 3);
-        }
+        // Floor slab cornice band (top of floor) & subtle spandrel shadow (bottom of floor)
+        ctx.fillStyle = "rgba(128, 78, 54, 0.42)";
+        ctx.fillRect(0, 0, W, 16);
+        ctx.fillStyle = "rgba(255, 232, 214, 0.18)";
+        ctx.fillRect(0, 16, W, 4);
+        ctx.fillStyle = "rgba(90, 52, 34, 0.24)";
+        ctx.fillRect(0, H - 10, W, 10);
       } else {
-        // Architectural concrete floor bands
-        ctx.fillStyle = "rgba(255,255,255,0.14)";
-        for (let y = 0; y < 128; y += 24) {
-          ctx.fillRect(0, y, 128, 4);
+        // Architectural concrete floor slab band & subtle vertical column pilasters
+        ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
+        ctx.fillRect(0, 0, W, 20);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+        ctx.fillRect(0, 20, W, 5);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.08)";
+        ctx.fillRect(0, 0, 12, H);
+        ctx.fillRect(W - 12, 0, 12, H);
+      }
+
+      // Single realistic 1-floor window set (3-pane horizontal campus window unit)
+      const wx = 30;
+      const wy = 58;
+      const ww = W - wx * 2; // 196px
+      const wh = 134;        // ~2.0m window height within 3.8m floor
+
+      // Outer window recess / dark aluminum frame
+      ctx.fillStyle = isBrick ? "#1f2937" : "#273449";
+      ctx.fillRect(wx - 5, wy - 5, ww + 10, wh + 10);
+
+      // Window glass panes (3 panes separated by slim mullions)
+      const panes = 3;
+      const mullionW = 5;
+      const paneW = (ww - mullionW * (panes - 1)) / panes;
+      for (let p = 0; p < panes; p++) {
+        const px = wx + p * (paneW + mullionW);
+        if (isNight) {
+          const lit = p !== 1 || !isBrick;
+          ctx.fillStyle = lit ? "#fef08a" : "#1e293b";
+        } else {
+          ctx.fillStyle = isBrick ? "rgba(32, 52, 74, 0.9)" : "rgba(28, 54, 88, 0.82)";
+        }
+        ctx.fillRect(px, wy, paneW, wh);
+
+        // Subtle sky reflection gradient near top of glass
+        if (!isNight) {
+          ctx.fillStyle = "rgba(219, 234, 254, 0.24)";
+          ctx.fillRect(px, wy, paneW, 24);
+          ctx.fillStyle = "rgba(255, 255, 255, 0.10)";
+          ctx.fillRect(px, wy + 24, paneW, 18);
         }
       }
 
-      // Windows
-      const stepY = isBrick ? 26 : 24;
-      for (let y = 7; y < 124; y += stepY) {
-        for (let x = 8; x < 122; x += 20) {
-          if (isBrick) {
-            ctx.fillStyle = "#263445";
-            ctx.fillRect(x - 1, y - 1, 14, 15);
-          }
-          if (isNight) {
-            const lit = (x * 7 + y * 13) % 5 !== 0;
-            ctx.fillStyle = lit ? "#fef08a" : "#1e293b";
-          } else {
-            ctx.fillStyle = isBrick ? "rgba(38, 59, 82, 0.85)" : "rgba(30, 58, 95, 0.72)";
-          }
-          ctx.fillRect(x, y, 12, 13);
-          ctx.fillStyle = "rgba(255,255,255,0.22)";
-          ctx.fillRect(x, y, 12, 3);
-        }
-      }
+      // Horizontal transom bar across upper third of window
+      ctx.fillStyle = isBrick ? "#1f2937" : "#334155";
+      ctx.fillRect(wx, wy + 34, ww, 4);
+
+      // Projecting window sill & underside shadow
+      ctx.fillStyle = isBrick ? "rgba(226, 212, 198, 0.72)" : "rgba(241, 245, 249, 0.65)";
+      ctx.fillRect(wx - 8, wy + wh + 5, ww + 16, 9);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.28)";
+      ctx.fillRect(wx - 6, wy + wh + 14, ww + 12, 5);
 
       const tex = new THREE.CanvasTexture(canvas);
+      tex.encoding = THREE.sRGBEncoding;
+      tex.flipY = false;
+      tex.anisotropy = 8;
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(0.08, 0.08);
+      tex.repeat.set(1 / 4.5, 1 / 3.8);
       return tex;
     }
 
@@ -524,6 +563,7 @@
       ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
 
       const tex = new THREE.CanvasTexture(canvas);
+      tex.encoding = THREE.sRGBEncoding;
       const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
       const sprite = new THREE.Sprite(mat);
       sprite.scale.set((canvas.width / 11.5) * scale, (canvas.height / 11.5) * scale, 1);
@@ -645,6 +685,7 @@
           const midZ = (p0[1] + p1[1]) * 0.5 + nz * 0.38;
 
           const adminFrontTex = new THREE.TextureLoader().load("assets/maps/admin_front.jpg");
+          adminFrontTex.encoding = THREE.sRGBEncoding;
           adminFrontTex.anisotropy = 16;
           adminFrontTex.minFilter = THREE.LinearMipmapLinearFilter;
           adminFrontTex.magFilter = THREE.LinearFilter;
@@ -654,8 +695,8 @@
             new THREE.MeshStandardMaterial({
               map: adminFrontTex,
               color: 0xffffff,
-              roughness: 0.72,
-              metalness: 0.05,
+              roughness: 0.95,
+              metalness: 0.0,
               polygonOffset: true,
               polygonOffsetFactor: -1,
             })
@@ -874,6 +915,7 @@
       const pondY = this.getTerrainY(pondX, pondZ) + 0.48;
 
       const pondTex = new THREE.TextureLoader().load("assets/maps/heng_pond.jpg");
+      pondTex.encoding = THREE.sRGBEncoding;
       pondTex.anisotropy = 16;
       pondTex.minFilter = THREE.LinearMipmapLinearFilter;
       pondTex.magFilter = THREE.LinearFilter;
@@ -883,8 +925,8 @@
       const pondMat = new THREE.MeshStandardMaterial({
         map: pondTex,
         color: 0xffffff,
-        roughness: 0.78,
-        metalness: 0.05,
+        roughness: 1.0,
+        metalness: 0.0,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
@@ -980,6 +1022,7 @@
       const trackY = this.getTerrainY(trackX, trackZ) + 0.52;
 
       const trackTex = new THREE.TextureLoader().load("assets/maps/athletic_track.jpg");
+      trackTex.encoding = THREE.sRGBEncoding;
       trackTex.anisotropy = 16;
       trackTex.minFilter = THREE.LinearMipmapLinearFilter;
       trackTex.magFilter = THREE.LinearFilter;
@@ -989,8 +1032,8 @@
       const trackMat = new THREE.MeshStandardMaterial({
         map: trackTex,
         color: 0xffffff,
-        roughness: 0.88,
-        metalness: 0.02,
+        roughness: 1.0,
+        metalness: 0.0,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,

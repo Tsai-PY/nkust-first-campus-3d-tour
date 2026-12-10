@@ -11,7 +11,7 @@
   // 1. Core Three.js Setup
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x87ceeb);
-  scene.fog = new THREE.FogExp2(0x9ec5e6, 0.00042);
+  scene.fog = new THREE.FogExp2(0x9ec5e6, 0.0);
 
   const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.5, 4500);
   camera.position.set(220, 420, 620);
@@ -21,8 +21,9 @@
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.0;
   container.appendChild(renderer.domElement);
 
   const controls = new THREE.OrbitControls(camera, renderer.domElement);
@@ -31,13 +32,19 @@
   controls.maxPolarAngle = Math.PI / 2 - 0.03;
   controls.minDistance = 20;
   controls.maxDistance = 1450;
+  controls.screenSpacePanning = false;
+  controls.mouseButtons = {
+    LEFT: THREE.MOUSE.PAN,
+    MIDDLE: THREE.MOUSE.DOLLY,
+    RIGHT: THREE.MOUSE.ROTATE,
+  };
   controls.target.set(260, 12, 10);
 
   // 2. Lighting Rig
-  const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.72);
+  const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.55);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.25);
+  const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
   sunLight.position.set(420, 520, 320);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
@@ -192,18 +199,18 @@
     if (mode === "day") {
       scene.background.setHex(0x87ceeb);
       scene.fog.color.setHex(0x9ec5e6);
-      scene.fog.density = 0.00042;
+      scene.fog.density = 0.0;
       sunLight.color.setHex(0xfffbeb);
-      sunLight.intensity = 1.25;
+      sunLight.intensity = 1.15;
       sunLight.position.set(420, 520, 320);
       hemiLight.color.setHex(0xdbeafe);
       hemiLight.groundColor.setHex(0x3f6212);
-      hemiLight.intensity = 0.72;
+      hemiLight.intensity = 0.55;
       builder.setNightTextures(false);
     } else if (mode === "sunset") {
       scene.background.setHex(0xf97316);
       scene.fog.color.setHex(0xfb923c);
-      scene.fog.density = 0.00058;
+      scene.fog.density = 0.00018;
       sunLight.color.setHex(0xfdba74);
       sunLight.intensity = 1.45;
       sunLight.position.set(-620, 140, 260); // Western sunset over 落陽坡!
@@ -214,7 +221,7 @@
     } else {
       scene.background.setHex(0x020617);
       scene.fog.color.setHex(0x0f172a);
-      scene.fog.density = 0.00062;
+      scene.fog.density = 0.00025;
       sunLight.color.setHex(0x60a5fa);
       sunLight.intensity = 0.42;
       sunLight.position.set(-200, 420, -240);
@@ -427,6 +434,7 @@
 
   window.addEventListener("pointerup", (e) => {
     fpState.dragging = false;
+    if (e.button !== 0) return;
     if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 5) return;
     if (e.target !== renderer.domElement) return;
 
