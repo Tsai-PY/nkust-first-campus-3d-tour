@@ -563,21 +563,7 @@
           });
         }
 
-        // Add special glowing beacon for 圖書資訊大樓 (B1 創夢工場)
-        if (b.name === "圖書資訊大樓") {
-          const ringGeo = new THREE.RingGeometry(24, 28, 36);
-          ringGeo.rotateX(-Math.PI / 2);
-          const ringMat = new THREE.MeshBasicMaterial({
-            color: 0xf43f5e,
-            side: THREE.DoubleSide,
-            transparent: true,
-            opacity: 0.85,
-          });
-          this.makerRing = new THREE.Mesh(ringGeo, ringMat);
-          this.makerRing.position.set(cx, baseY + 1.4, cz);
-          this.groups.campus.add(this.makerRing);
-          this.demAnchoredObjects.push({ obj: this.makerRing, x: cx, z: cz, yOffset: 0.6 });
-        }
+        // Keep 圖書資訊大樓 clean without flashing pink rings
 
         // Add floating 3D label for named campus buildings (skip generic auxiliary sheds)
         if (b.is_campus && b.code !== "設施" && !labeledNames.has(b.name)) {
@@ -1040,35 +1026,15 @@
     }
 
     buildGatesAndPOIs() {
-      // 1. Official Parking Lots (OSM)
+      // 1. Official Parking Lot Labels Only (no solid blue/gray ground polygons covering Google Satellite vegetation)
       DATA.parkings.forEach((pk) => {
-        if (!pk.polygon || pk.polygon.length < 3) return;
-        const shape = new THREE.Shape();
-        shape.moveTo(pk.polygon[0][0], -pk.polygon[0][1]);
-        for (let i = 1; i < pk.polygon.length; i++) shape.lineTo(pk.polygon[i][0], -pk.polygon[i][1]);
-        shape.closePath();
-
-        const geo = new THREE.ShapeGeometry(shape);
-        geo.rotateX(-Math.PI / 2);
-        const isP6 = pk.name === "第六停車場";
-        const mesh = new THREE.Mesh(
-          geo,
-          new THREE.MeshStandardMaterial({
-            color: isP6 ? 0x1e3a8a : 0x334155,
-            roughness: 0.88,
-          })
-        );
+        if (!pk.name) return;
         const y = this.getTerrainY(pk.centroid[0], pk.centroid[1]) + 0.35;
-        mesh.position.y = y;
-        this.groups.poi.add(mesh);
-        this.demAnchoredObjects.push({ obj: mesh, x: pk.centroid[0], z: pk.centroid[1], yOffset: 0.35 });
-
-        if (pk.name) {
-          const text = isP6 ? "🅿️ 第六停車場（近創夢工場）" : `🅿️ ${pk.name}`;
-          const sp = this.createLabelSprite(text, "rgba(30,58,138,0.88)", "#60a5fa", 0.72);
-          sp.position.set(pk.centroid[0], y + 8.5, pk.centroid[1]);
-          this.groups.poi.add(sp);
-        }
+        const isP6 = pk.name === "第六停車場";
+        const text = isP6 ? "🅿️ 第六停車場（近創夢工場）" : `🅿️ ${pk.name}`;
+        const sp = this.createLabelSprite(text, "rgba(30,58,138,0.88)", "#60a5fa", 0.72);
+        sp.position.set(pk.centroid[0], y + 8.5, pk.centroid[1]);
+        this.groups.poi.add(sp);
       });
 
       // 2. Campus Main Gates (大學路大門 & 卓越路大門)
