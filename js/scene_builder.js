@@ -168,6 +168,7 @@
 
       const satTex = new THREE.TextureLoader().load("assets/maps/nkust_satellite.jpg", (loadedTex) => {
         this.applySatelliteWallTones(loadedTex.image);
+        this.applyCleanSatelliteRoofTexture(loadedTex.image);
       });
       satTex.anisotropy = 16;
       satTex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -217,6 +218,39 @@
           child.material.needsUpdate = true;
         }
       });
+    }
+
+    /** Build a dedicated roof texture from Google Satellite with all green tree/foliage overhang pixels neutralized to clean concrete gray */
+    applyCleanSatelliteRoofTexture(img) {
+      if (!img || !img.width || !img.height || !this.satRoofMat) return;
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i], g = d[i + 1], b = d[i + 2];
+          // Detect green vegetation / tree canopy pixels and replace with clean light architectural concrete roof tone
+          if (g > r + 4 && g > b + 4) {
+            const lum = Math.min(225, Math.max(155, Math.round(r * 0.3 + g * 0.5 + b * 0.2 + 52)));
+            d[i] = lum;
+            d[i + 1] = lum;
+            d[i + 2] = Math.min(230, lum + 2);
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+        const cleanRoofTex = new THREE.CanvasTexture(canvas);
+        cleanRoofTex.anisotropy = 16;
+        cleanRoofTex.minFilter = THREE.LinearMipmapLinearFilter;
+        cleanRoofTex.magFilter = THREE.LinearFilter;
+        this.satRoofMat.map = cleanRoofTex;
+        this.satRoofMat.needsUpdate = true;
+      } catch (e) {
+        // Fallback silently if canvas is tainted under file://
+      }
     }
 
     /** Sample real Google Satellite image color at each building footprint to harmonize 3D walls */

@@ -141,6 +141,14 @@ def main():
         if len(verts) < 3:
             continue
 
+        # Only extrude genuinely CLOSED building polygons (flag & 512 in LibreDWG, or start/end gap < 1.0m)
+        # Skipping open polylines prevents bridging across green courtyards/trees!
+        is_closed = bool(e.get("flag", 0) & 512) or (
+            math.hypot(verts[0]["x"] - verts[-1]["x"], verts[0]["y"] - verts[-1]["y"]) < 1.0
+        )
+        if not is_closed:
+            continue
+
         pts = []
         lats, lons = [], []
         for v in verts:
