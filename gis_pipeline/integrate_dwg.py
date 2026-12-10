@@ -380,6 +380,39 @@ def main():
 
     bundle["buildings"] = dwg_buildings
     bundle["dwg_lines"] = dwg_lines
+
+    # Align gate positions to exact road centerlines & remove BBQ area marker
+    bundle["gates"] = [g for g in bundle.get("gates", []) if g.get("id") != "bbq_area"]
+    for g in bundle["gates"]:
+        if g.get("id") == "gate_east":
+            g["x"], g["z"] = 481.2, -338.0
+        elif g.get("id") == "gate_west":
+            g["x"], g["z"] = -15.5, 412.0
+
+    # Move ② 落陽坡 onto the actual grassy slope east of 鴴池 (off the road)
+    for lm in bundle.get("walking_landmarks", []):
+        if lm.get("id") == "walk_02":
+            lm["x"], lm["z"] = 95.0, 245.0
+
+    # Shift YouBike 2.0 stations onto roadside sidewalks/curbs (off roadway centerlines)
+    youbike_curb = {
+        8270288781: (-32.0, 324.0),  # West Campus entrance sidewalk
+        9195239092: (322.0, -10.0),  # East Campus Finance/Library sidewalk
+        9195239093: (-22.0, 102.0),  # West Campus Swimming Pool north plaza curb
+    }
+    for p in bundle.get("pois", []):
+        if p.get("id") in youbike_curb:
+            p["x"], p["z"] = youbike_curb[p["id"]]
+
+    # Update routing node coordinates to match
+    rnodes = bundle.get("routing", {}).get("nodes", {})
+    if "gate_east" in rnodes:
+        rnodes["gate_east"]["x"], rnodes["gate_east"]["z"] = 481, -338
+    if "gate_west" in rnodes:
+        rnodes["gate_west"]["x"], rnodes["gate_west"]["z"] = -16, 412
+    if "sunset" in rnodes:
+        rnodes["sunset"]["x"], rnodes["sunset"]["z"] = 95, 245
+
     bundle["meta"]["sources"] = [
         "NKUST First Campus 1/1000 Survey DWG (TWD97 TM2 EPSG:3826)",
         "Google Satellite Orthophoto (BlenderGIS TMS)",
