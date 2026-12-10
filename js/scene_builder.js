@@ -210,12 +210,10 @@
         this.terrainMesh.material = enabled ? this.terrainMatSat : this.terrainMatGreen;
         this.terrainMesh.material.needsUpdate = true;
       }
-      // When satellite orthophoto is active, keep flat road/court overlays subtle so real imagery shines through
+      // When satellite orthophoto is active, hide flat 2D road ribbons so real Google Satellite roads shine cleanly (keep 3D University Bridge group visible)
       this.groups.roads.children.forEach((child) => {
-        if (child.isMesh && child.material) {
-          child.material.transparent = true;
-          child.material.opacity = enabled ? 0.28 : 1.0;
-          child.material.needsUpdate = true;
+        if (child.isMesh) {
+          child.visible = !enabled;
         }
       });
     }
@@ -836,36 +834,13 @@
       this.groups.waterSports.add(bwGroup);
       this.demAnchoredObjects.push({ obj: bwGroup, x: bwMidX, z: bwMidZ, yOffset: 0.83 });
 
-      // 2. Real OSM Sports Courts (壘球場, 籃球場, 排球場, 溜冰場)
+      // 2. Real OSM Sports Courts & Parks — Labels Only (no artificial solid-color blocks covering Google Satellite imagery)
       DATA.leisures.forEach((l) => {
-        if (!l.polygon || l.polygon.length < 3) return;
-        const shape = new THREE.Shape();
-        shape.moveTo(l.polygon[0][0], -l.polygon[0][1]);
-        for (let i = 1; i < l.polygon.length; i++) shape.lineTo(l.polygon[i][0], -l.polygon[i][1]);
-        shape.closePath();
-
-        let color = 0x22c55e;
-        if (l.sport === "basketball") color = 0x0284c7;
-        else if (l.sport === "volleyball") color = 0xd97706;
-        else if (l.sport === "baseball") color = 0x65a30d;
-        else if ((l.name || "").includes("溜冰")) color = 0x38bdf8;
-
-        const geo = new THREE.ShapeGeometry(shape);
-        geo.rotateX(-Math.PI / 2);
-        const mesh = new THREE.Mesh(
-          geo,
-          new THREE.MeshStandardMaterial({ color, roughness: 0.82 })
-        );
+        if (!l.name) return;
         const baseY = this.getTerrainY(l.centroid[0], l.centroid[1]) + 0.38;
-        mesh.position.y = baseY;
-        this.groups.waterSports.add(mesh);
-        this.demAnchoredObjects.push({ obj: mesh, x: l.centroid[0], z: l.centroid[1], yOffset: 0.38 });
-
-        if (l.name) {
-          const sp = this.createLabelSprite(l.name, "rgba(15,23,42,0.8)", "#34d399", 0.72);
-          sp.position.set(l.centroid[0], baseY + 7, l.centroid[1]);
-          this.groups.labels.add(sp);
-        }
+        const sp = this.createLabelSprite(l.name, "rgba(15,23,42,0.82)", "#34d399", 0.72);
+        sp.position.set(l.centroid[0], baseY + 7, l.centroid[1]);
+        this.groups.labels.add(sp);
       });
 
       // 3. West Campus 400m Standard Athletic Track (運動場 — real photo texture)
