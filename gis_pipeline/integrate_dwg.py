@@ -389,10 +389,16 @@ def main():
         elif g.get("id") == "gate_west":
             g["x"], g["z"] = -15.5, 412.0
 
-    # Move ② 落陽坡 onto the actual grassy slope east of 鴴池 (off the road)
+    # Align walking landmarks to exact 0.25m/px aerial orthophoto locations
+    lm_fixes = {
+        "walk_02": (95.0, 245.0),   # ② 落陽坡
+        "walk_06": (327.0, 61.0),   # ⑥ 時光噴泉 (exact circular basin center)
+        "walk_07": (396.0, 30.0),   # ⑦ 公共藝術－360度 (exact oval base)
+        "walk_08": (434.0, 23.0),   # ⑧ 公共藝術－翱翔科技天空 (exact grid plaza edge)
+    }
     for lm in bundle.get("walking_landmarks", []):
-        if lm.get("id") == "walk_02":
-            lm["x"], lm["z"] = 95.0, 245.0
+        if lm.get("id") in lm_fixes:
+            lm["x"], lm["z"] = lm_fixes[lm["id"]]
 
     # Shift YouBike 2.0 stations onto roadside sidewalks/curbs (off roadway centerlines)
     youbike_curb = {
