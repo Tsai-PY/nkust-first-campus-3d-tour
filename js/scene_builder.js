@@ -1074,63 +1074,93 @@
     }
 
     buildHighwayTraffic() {
-      // National Highway No. 1 runs along vector from [107, -180] to [256, 375]
-      const startN = new THREE.Vector2(98, -220);
-      const endS = new THREE.Vector2(264, 390);
+      // Stitch exact real OSM motorway ways for Southbound (west) & Northbound (east) carriageways
+      const wayById = {};
+      DATA.roads.forEach((r) => {
+        if (r.highway === "motorway") wayById[r.osm_id] = r.points;
+      });
+
+      const chainWays = (ids) => {
+        const pts = [];
+        ids.forEach((id) => {
+          const arr = wayById[id];
+          if (!arr) return;
+          arr.forEach((p, idx) => {
+            if (pts.length > 0 && idx === 0) {
+              const last = pts[pts.length - 1];
+              if (Math.hypot(last[0] - p[0], last[1] - p[1]) < 1.0) return;
+            }
+            pts.push(p);
+          });
+        });
+        return pts;
+      };
+
+      const southPts = chainWays([104822995, 131904668, 294715693, 294715695]);
+      const northPts = chainWays([294715688, 294715696, 294715694, 131904767]);
+      if (southPts.length < 2 || northPts.length < 2) return;
+
+      const toCurve = (pts) =>
+        new THREE.CatmullRomCurve3(pts.map(([x, z]) => new THREE.Vector3(x, 0, z)));
+
+      this.highwayCurves = {
+        south: toCurve(southPts),
+        north: toCurve(northPts),
+      };
+
       const carColors = [0xf8fafc, 0xef4444, 0x3b82f6, 0xfbbf24, 0x10b981, 0xe2e8f0];
 
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < 20; i++) {
         const northbound = i % 2 === 0;
-        const laneOffset = northbound ? 9.5 : -6.5;
+        const laneShift = (i % 4 < 2 ? -2.4 : 2.4); // Inner / outer lane within carriageway
         const car = new THREE.Group();
         const body = new THREE.Mesh(
-          new THREE.BoxGeometry(2.3, 1.35, 4.8),
+          new THREE.BoxGeometry(2.2, 1.35, 4.6),
           new THREE.MeshStandardMaterial({ color: carColors[i % carColors.length], roughness: 0.4, metalness: 0.3 })
         );
         body.position.y = 0.8;
         car.add(body);
 
         const headL = new THREE.Mesh(
-          new THREE.BoxGeometry(1.8, 0.35, 0.2),
+          new THREE.BoxGeometry(1.7, 0.35, 0.2),
           new THREE.MeshBasicMaterial({ color: 0xfef08a })
         );
-        headL.position.set(0, 0.7, 2.45);
+        headL.position.set(0, 0.7, 2.35);
         car.add(headL);
 
         const tailL = new THREE.Mesh(
-          new THREE.BoxGeometry(1.8, 0.35, 0.2),
+          new THREE.BoxGeometry(1.7, 0.35, 0.2),
           new THREE.MeshBasicMaterial({ color: 0xef4444 })
         );
-        tailL.position.set(0, 0.7, -2.45);
+        tailL.position.set(0, 0.7, -2.35);
         car.add(tailL);
 
         this.groups.traffic.add(car);
         this.animatedCars.push({
           mesh: car,
-          t: Math.random(),
-          speed: 0.055 + Math.random() * 0.03,
-          northbound,
-          laneOffset,
-          startN,
-          endS,
+          curve: northbound ? this.highwayCurves.north : this.highwayCurves.south,
+          t: (i / 20 + Math.random() * 0.04) % 1,
+          speed: 0.042 + Math.random() * 0.022,
+          laneShift,
         });
       }
     }
 
     updateAnimations(dt, elapsed) {
-      // 1. Highway traffic
-      if (this.groups.traffic.visible) {
-        const dir = new THREE.Vector2(264 - 98, 390 - (-220));
-        const angle = Math.atan2(dir.x, dir.y);
+      // 1. Highway traffic strictly following real OSM motorway curves
+      if (this.groups.traffic.visible && this.animatedCars.length) {
         this.animatedCars.forEach((c) => {
-          c.t += (c.northbound ? -1 : 1) * c.speed * dt;
-          if (c.t > 1) c.t = 0;
-          if (c.t < 0) c.t = 1;
-          const x = c.startN.x + (c.endS.x - c.startN.x) * c.t + c.laneOffset;
-          const z = c.startN.y + (c.endS.y - c.startN.y) * c.t;
+          c.t = (c.t + c.speed * dt) % 1;
+          const pt = c.curve.getPointAt(c.t);
+          const tan = c.curve.getTangentAt(c.t);
+          // Perpendicular right vector in XZ plane
+          const rx = -tan.z;
+          const rz = tan.x;
+          const x = pt.x + rx * c.laneShift;
+          const z = pt.z + rz * c.laneShift;
           const y = this.getTerrainY(x, z) + 0.65;
           c.mesh.position.set(x, y, z);
-          c.mesh.rotation.y = c.northbound ? angle + Math.PI : angle;
+          c.mesh.rotation.y = Math.atan2(tan.x, tan.z);
         });
       }
 
