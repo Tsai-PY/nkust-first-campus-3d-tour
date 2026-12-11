@@ -459,7 +459,7 @@
     const westItems = [];
 
     DATA.buildings.forEach((b) => {
-      if (!b.is_campus || seen.has(b.name)) return;
+      if (!b.is_campus || b.code === "設施" || (b.name && b.name.includes("校內附屬設施")) || seen.has(b.name)) return;
       seen.add(b.name);
       const hay = `${b.name} ${b.code} ${b.en} ${b.desc}`.toLowerCase();
       if (q && !hay.includes(q)) return;
@@ -480,7 +480,7 @@
         btn.innerHTML = `
           <div class="item-dot" style="background:${b.color || dotColor};">${b.code.slice(0, 2)}</div>
           <div class="item-meta">
-            <div class="title">${b.name}${b.name === "圖書資訊大樓" ? " ⭐ B1創夢工場" : ""}</div>
+            <div class="title">${b.name}</div>
           </div>
         `;
         btn.addEventListener("click", () => {
@@ -491,8 +491,8 @@
       });
     };
 
-    addGroup("🏛️ 東校區・教學研究區（燕巢大學路1號）", eastItems, "#ec4899");
-    addGroup("🌿 西校區・運動休憩區（楠梓卓越路2號）", westItems, "#10b981");
+    addGroup("🏛️ 東校區", eastItems, "#ec4899");
+    addGroup("🌿 西校區", westItems, "#10b981");
   }
 
   function renderWalkingList() {
