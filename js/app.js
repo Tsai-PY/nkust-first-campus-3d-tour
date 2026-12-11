@@ -481,7 +481,6 @@
           <div class="item-dot" style="background:${b.color || dotColor};">${b.code.slice(0, 2)}</div>
           <div class="item-meta">
             <div class="title">${b.name}${b.name === "圖書資訊大樓" ? " ⭐ B1創夢工場" : ""}</div>
-            <div class="sub">${b.floors}・${b.en}</div>
           </div>
         `;
         btn.addEventListener("click", () => {
