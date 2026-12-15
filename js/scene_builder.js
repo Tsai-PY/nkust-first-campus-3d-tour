@@ -300,7 +300,7 @@
       } catch (e) {}
     }
 
-    /** Inpaint leaned roof overhang strips south of B棟 & R棟 on tile_1_0 using adjacent concrete/tree pixels */
+    /** Replace leaned roof/solar overhang strips south of B棟 & R棟 on tile_1_0 with lush green tree/grass imagery */
     inpaintBuildingLeanOnTile(img, tileMinX, tileMinZ, tileW, tileD, targetMat) {
       if (!img || !img.width || !img.height) return;
       try {
@@ -333,31 +333,32 @@
           return inside;
         };
 
-        // Precompute shifted roof polygons (footprint shifted by relief lean + 1.2m eave margin)
         const allFootprints = targets.map((b) => b.polygon);
-        const leanPolys = targets.map((b) => {
-          const bh = b.height || 19;
-          const dx = bh * 0.042;
-          const dz = bh * 0.155;
-          // Expand shifted polygon slightly outward by 1.2m around its centroid to catch roof parapet/eave edge
-          const cx = b.centroid[0] + dx;
-          const cz = b.centroid[1] + dz;
-          const shifted = b.polygon.map((p) => {
-            const sx = p[0] + dx;
-            const sz = p[1] + dz;
-            const vx = sx - cx;
-            const vz = sz - cz;
-            const len = Math.hypot(vx, vz) || 1;
-            return [sx + (vx / len) * 1.2, sz + (vz / len) * 1.2];
-          });
-          return { shifted, dx, dz };
+
+        // Exact oriented south-facade overhang strips (B棟 west solar, B棟 east solar, R棟 white roof)
+        const strips = [
+          // Left red box: south of B棟 west wing (932679)
+          { x0: 657.6, z0: -181.3, x1: 696.2, z1: -195.0, depth: 7.5, pad: 1.5, useFoliageBank: false, shiftN: 9.5 },
+          // Middle red box: south of B棟 east wing (934215)
+          { x0: 712.5, z0: -201.8, x1: 746.2, z1: -214.0, depth: 7.5, pad: 1.5, useFoliageBank: false, shiftN: 9.2 },
+          // Right red box: south of R棟 (932686) — sample from clean green foliage bank to avoid parked cars
+          { x0: 750.5, z0: -213.5, x1: 781.0, z1: -224.8, depth: 8.8, pad: 1.8, useFoliageBank: true, shiftN: 0 },
+        ].map((st) => {
+          const dx = st.x1 - st.x0;
+          const dz = st.z1 - st.z0;
+          const len = Math.hypot(dx, dz) || 1;
+          const ux = dx / len, uz = dz / len;
+          // Outward south-southeast normal (positive Z)
+          let nx = -uz, nz = ux;
+          if (nz < 0) { nx = -nx; nz = -nz; }
+          return { ...st, len, ux, uz, nx, nz };
         });
 
-        // Restrict scan to B棟 + R棟 bounding box (X in [636, 792], Z in [-272, -172])
-        const minPx = Math.max(0, Math.floor(((636 - tileMinX) / tileW) * w));
+        // Restrict scan to B棟 + R棟 south ground strip bounding box
+        const minPx = Math.max(0, Math.floor(((650 - tileMinX) / tileW) * w));
         const maxPx = Math.min(w - 1, Math.ceil(((792 - tileMinX) / tileW) * w));
-        const minPy = Math.max(0, Math.floor(((-272 - tileMinZ) / tileD) * h));
-        const maxPy = Math.min(h - 1, Math.ceil(((-172 - tileMinZ) / tileD) * h));
+        const minPy = Math.max(0, Math.floor(((-235 - tileMinZ) / tileD) * h));
+        const maxPy = Math.min(h - 1, Math.ceil(((-168 - tileMinZ) / tileD) * h));
 
         for (let py = minPy; py <= maxPy; py++) {
           const wz = tileMinZ + (py / h) * tileD;
@@ -373,26 +374,47 @@
             }
             if (insideFootprint) continue;
 
-            // Check if this ground pixel falls inside a leaned roof overhang
-            let hit = null;
-            for (let k = 0; k < leanPolys.length; k++) {
-              if (ptInPoly(wx, wz, leanPolys[k].shifted)) {
-                hit = leanPolys[k];
-                break;
-              }
-            }
-            if (!hit) continue;
+            for (let k = 0; k < strips.length; k++) {
+              const st = strips[k];
+              const rx = wx - st.x0;
+              const rz = wz - st.z0;
+              const along = rx * st.ux + rz * st.uz;
+              const across = rx * st.nx + rz * st.nz;
+              if (along < -st.pad || along > st.len + st.pad || across < -0.5 || across > st.depth) continue;
 
-            // Sample clean pavement/tree pixel ~5.5m further south-southeast (outside leaned roof)
-            const sx = wx + hit.dx * 1.55;
-            const sz = wz + hit.dz * 1.55;
-            const spx = Math.max(0, Math.min(w - 1, Math.round(((sx - tileMinX) / tileW) * w)));
-            const spy = Math.max(0, Math.min(h - 1, Math.round(((sz - tileMinZ) / tileD) * h)));
-            const sIdx = (spy * w + spx) * 4;
-            const oIdx = (py * w + px) * 4;
-            dst[oIdx] = src[sIdx];
-            dst[oIdx + 1] = src[sIdx + 1];
-            dst[oIdx + 2] = src[sIdx + 2];
+              // Smooth feather along outer edge and side ends
+              let alpha = 1.0;
+              if (across > st.depth - 2.0) {
+                alpha = Math.min(alpha, Math.max(0, (st.depth - across) / 2.0));
+              }
+              if (along < 0) {
+                alpha = Math.min(alpha, Math.max(0, 1 + along / st.pad));
+              } else if (along > st.len) {
+                alpha = Math.min(alpha, Math.max(0, 1 - (along - st.len) / st.pad));
+              }
+              if (alpha <= 0.01) continue;
+
+              let sx, sz;
+              if (st.useFoliageBank) {
+                // Sample smoothly from pure green tree/grass patch west of parked cars (X: 722..746, Z: -201..-190)
+                const uTile = ((along % 22) + 22) % 22;
+                const vTile = ((across % 10) + 10) % 10;
+                sx = 723.0 + uTile;
+                sz = -200.5 + vTile;
+              } else {
+                // Sample clean green trees & grass ~9.5m further south-southeast (completely past the roof lean)
+                sx = wx + st.nx * st.shiftN;
+                sz = wz + st.nz * st.shiftN;
+              }
+              const spx = Math.max(0, Math.min(w - 1, Math.round(((sx - tileMinX) / tileW) * w)));
+              const spy = Math.max(0, Math.min(h - 1, Math.round(((sz - tileMinZ) / tileD) * h)));
+              const sIdx = (spy * w + spx) * 4;
+              const oIdx = (py * w + px) * 4;
+              dst[oIdx] = Math.round(dst[oIdx] * (1 - alpha) + src[sIdx] * alpha);
+              dst[oIdx + 1] = Math.round(dst[oIdx + 1] * (1 - alpha) + src[sIdx + 1] * alpha);
+              dst[oIdx + 2] = Math.round(dst[oIdx + 2] * (1 - alpha) + src[sIdx + 2] * alpha);
+              break;
+            }
           }
         }
 
