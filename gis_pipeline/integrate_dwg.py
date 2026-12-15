@@ -315,18 +315,13 @@ def main():
             })
         else:
             zone = "east" if cx >= 180 else ("west" if is_campus else "context")
-            # Map real 1/1000 DWG buildings in SE East Campus (south of 第五停車場) to their official names
+            # Map real 1/1000 DWG buildings in SE East Campus to 智慧防災實作工場
             se_name, se_code, se_en, se_desc = None, None, None, None
-            if 354 <= cx <= 385 and 215 <= cz <= 245 and lyr == "93110":
-                se_name = "南區毒化災中心暨環境教育展示中心"
-                se_code = "Env-C"
-                se_en = "Southern Toxic Disaster & Environmental Education Center"
-                se_desc = "依據官方校區平面圖與 1/1000 DWG 實測建置之「南區毒化災專業訓練中心」暨「高雄市環境教育資訊展示中心」。"
-            elif 315 <= cx <= 355 and 205 <= cz <= 265:
+            if 315 <= cx <= 385 and 205 <= cz <= 265:
                 se_name = "智慧防災實作工場"
                 se_code = "D-Lab"
                 se_en = "Smart Disaster Prevention Workshop"
-                se_desc = "位於東校區南側第五停車場旁，依 1/1000 DWG 實測輪廓建置之智慧防災實作工場。"
+                se_desc = "位於東校區南側，依 1/1000 DWG 實測輪廓建置之智慧防災實作工場。"
 
             dwg_buildings.append({
                 "osm_id": int(f"93{idx:04d}"),
@@ -411,8 +406,62 @@ def main():
         if len(pts) >= 2:
             dwg_lines.append({"layer": lyr, "points": pts})
 
+    # Add new 3-story (11.4m) 南區毒化災訓練中心 at former Parking Lot 5 site (exact 0.25m aerial footprint)
+    toxic_parts = [
+        # North main training hall (with solar panels on roof)
+        {
+            "osm_id": 939901,
+            "centroid": [408.0, 184.5],
+            "polygon": [[385.0, 185.0], [426.0, 171.0], [431.0, 184.0], [390.0, 198.0], [385.0, 185.0]],
+        },
+        # Connecting central corridor + South-West 3-story wing
+        {
+            "osm_id": 939902,
+            "centroid": [407.5, 211.5],
+            "polygon": [[395.0, 208.0], [415.0, 201.0], [420.0, 215.0], [400.0, 222.0], [395.0, 208.0]],
+        },
+        {
+            "osm_id": 939903,
+            "centroid": [401.5, 201.0],
+            "polygon": [[396.5, 195.5], [402.5, 193.5], [406.5, 205.5], [400.5, 207.5], [396.5, 195.5]],
+        },
+    ]
+    for tp in toxic_parts:
+        dwg_buildings.append({
+            "osm_id": tp["osm_id"],
+            "dwg_layer": "AERIAL",
+            "dwg_floors": "3R",
+            "name": "南區毒化災訓練中心",
+            "code": "毒化災",
+            "en": "Southern Toxic & Chemical Disaster Training Center",
+            "zone": "east",
+            "zone_label": "東校區・教學研究區",
+            "category": "workshop",
+            "floors": "地上 3 層",
+            "height": 11.4,
+            "color": "#94a3b8",
+            "roof_color": "#475569",
+            "fixed_wall_color": False,
+            "brick_wall": False,
+            "centroid": tp["centroid"],
+            "lat": 22.7539,
+            "lon": 120.3356,
+            "polygon": tp["polygon"],
+            "holes": [],
+            "desc": "原第五停車場區域新建之地上 3 層「南區毒化災專業訓練中心」（含環境教育與應變實作訓練場域）。",
+            "is_campus": True,
+            "from_dwg": True,
+        })
+
     bundle["buildings"] = dwg_buildings
     bundle["dwg_lines"] = dwg_lines
+
+    # Remove former Parking Lot 5 (redeveloped into 南區毒化災訓練中心)
+    bundle["parkings"] = [pk for pk in bundle.get("parkings", []) if pk.get("name") != "第五停車場"]
+    if "p5" in bundle.get("routing", {}).get("nodes", {}):
+        bundle["routing"]["nodes"]["p5"]["name"] = "南區毒化災訓練中心"
+        bundle["routing"]["nodes"]["p5"]["x"] = 408
+        bundle["routing"]["nodes"]["p5"]["z"] = 185
 
     # Align gate positions to exact road centerlines & remove BBQ area marker
     bundle["gates"] = [g for g in bundle.get("gates", []) if g.get("id") != "bbq_area"]
