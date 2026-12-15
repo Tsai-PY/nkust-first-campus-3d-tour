@@ -354,9 +354,42 @@ def main():
                 "from_dwg": True,
             })
 
-    # Re-add 行政大樓 (for exact front facade photo) and any OSM campus building not covered by DWG
+    # Re-add 行政大樓 (for exact front facade photo), 教學研究大樓 (R棟 6F main building missing from DWG 93110h),
+    # and any OSM campus building not covered by DWG
+    # First re-assign any small west stairwell DWG polygons (cx < 742) mistakenly tagged as 教學研究大樓 back to 電機資訊學院
+    eecs_meta = meta_by_name.get("電機資訊學院")
+    if eecs_meta:
+        for b in dwg_buildings:
+            if b.get("name") == "教學研究大樓" and b["centroid"][0] < 742.0:
+                b["name"] = eecs_meta["name"]
+                b["code"] = eecs_meta["code"]
+                b["en"] = eecs_meta["en"]
+
     for ob in osm_footprints:
-        if ob["name"] == "行政大樓" or ob["name"] not in matched_campus_names:
+        if ob["name"] == "教學研究大樓":
+            # Build exact 6-story (22.8m) R棟 教學研究大樓 with central rectangular courtyard hole matching 0.25m aerial photo
+            p0, p1, p2, p3 = ob["polygon"][0], ob["polygon"][1], ob["polygon"][2], ob["polygon"][3]
+            def lerp2(a, b, t):
+                return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+            def bilerp(u, v):
+                top = lerp2(p0, p3, u)
+                bot = lerp2(p1, p2, u)
+                pt = lerp2(top, bot, v)
+                return [round(pt[0], 2), round(pt[1], 2)]
+            # Central rectangular courtyard skylight hole (u in [0.39, 0.61], v in [0.22, 0.72])
+            hole_r = [bilerp(0.39, 0.22), bilerp(0.39, 0.72), bilerp(0.61, 0.72), bilerp(0.61, 0.22), bilerp(0.39, 0.22)]
+            dwg_buildings.append({
+                **ob,
+                "height": 22.8,
+                "floors": "地上 6 層",
+                "color": "#d69b7a",
+                "roof_color": "#8c563c",
+                "fixed_wall_color": True,
+                "brick_wall": True,
+                "holes": [hole_r],
+                "is_campus": True,
+            })
+        elif ob["name"] == "行政大樓" or ob["name"] not in matched_campus_names:
             dwg_buildings.append(ob)
 
     # 3. Extract precision DWG CAD vector linework (roads/curbs/walls: layers 97921, 93230a, 93250a)
