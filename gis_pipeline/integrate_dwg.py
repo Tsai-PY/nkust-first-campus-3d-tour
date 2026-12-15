@@ -453,6 +453,46 @@ def main():
             "from_dwg": True,
         })
 
+    # Add 大型板金模具試模中心研發大樓 west of 第四停車場 (exact 0.25m aerial foundation footprint)
+    mold_parts = [
+        {
+            "osm_id": 939911,
+            "centroid": [208.0, -194.0],
+            "polygon": [[191.0, -197.0], [220.0, -206.0], [225.0, -191.0], [196.0, -182.0], [191.0, -197.0]],
+        },
+        {
+            "osm_id": 939912,
+            "centroid": [202.5, -209.0],
+            "polygon": [[193.0, -216.0], [206.0, -220.0], [212.0, -202.0], [199.0, -198.0], [193.0, -216.0]],
+        },
+    ]
+    for mp in mold_parts:
+        dwg_buildings.append({
+            "osm_id": mp["osm_id"],
+            "dwg_layer": "AERIAL",
+            "dwg_floors": "3R",
+            "name": "大型板金模具試模中心研發大樓",
+            "code": "模具",
+            "en": "Large Sheet Metal Die Tryout Center & R&D Building",
+            "zone": "east",
+            "zone_label": "東校區・教學研究區",
+            "category": "workshop",
+            "floors": "地上 3 層",
+            "height": 11.4,
+            "color": "#94a3b8",
+            "roof_color": "#475569",
+            "fixed_wall_color": False,
+            "brick_wall": False,
+            "centroid": mp["centroid"],
+            "lat": 22.7574,
+            "lon": 120.3336,
+            "polygon": mp["polygon"],
+            "holes": [],
+            "desc": "位於東校區第四停車場西側之「大型板金模具試模中心研發大樓」，支援大型沖壓試模、智慧製造與產學研發。",
+            "is_campus": True,
+            "from_dwg": True,
+        })
+
     bundle["buildings"] = dwg_buildings
     bundle["dwg_lines"] = dwg_lines
 
