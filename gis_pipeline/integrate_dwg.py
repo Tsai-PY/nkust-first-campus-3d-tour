@@ -315,13 +315,20 @@ def main():
             })
         else:
             zone = "east" if cx >= 180 else ("west" if is_campus else "context")
-            # Map real 1/1000 DWG buildings in SE East Campus to 智慧防災實作工場
-            se_name, se_code, se_en, se_desc = None, None, None, None
+            # Map real 1/1000 DWG buildings in SE East Campus to 智慧防災實作工場, and east of F棟 to 憲章館
+            se_name, se_code, se_en, se_desc, se_cat = None, None, None, None, None
             if 315 <= cx <= 385 and 205 <= cz <= 265:
                 se_name = "智慧防災實作工場"
                 se_code = "D-Lab"
                 se_en = "Smart Disaster Prevention Workshop"
                 se_desc = "位於東校區南側，依 1/1000 DWG 實測輪廓建置之智慧防災實作工場。"
+                se_cat = "workshop"
+            elif 710 <= cx <= 745 and -345 <= cz <= -295 and lyr == "93110":
+                se_name = "憲章館"
+                se_code = "憲章館"
+                se_en = "Xianzhang Hall"
+                se_desc = "位於東校區 F 棟工學院東側之「憲章館」，依 1/1000 DWG 實測輪廓建置。"
+                se_cat = "academic"
 
             dwg_buildings.append({
                 "osm_id": int(f"93{idx:04d}"),
@@ -332,7 +339,7 @@ def main():
                 "en": se_en or ("Campus Auxiliary Structure (DWG)" if is_campus else "Surrounding Building (DWG 1/1000)"),
                 "zone": zone,
                 "zone_label": "東校區・教學研究區" if zone == "east" else ("西校區・運動休憩區" if zone == "west" else "周邊生活圈（DWG 1/1000）"),
-                "category": "workshop" if se_name else ("facility" if is_campus else "context"),
+                "category": se_cat or ("facility" if is_campus else "context"),
                 "floors": floor_str,
                 "height": height,
                 "color": "#94a3b8" if lyr == "93130" else "#cbd5e1",
@@ -493,11 +500,94 @@ def main():
             "from_dwg": True,
         })
 
+    # Add 鐵道技術中心 south of I棟 產業創新園區 (exact 0.25m aerial footprint)
+    rail_parts = [
+        {
+            "osm_id": 939921,
+            "centroid": [-346.25, 404.5],
+            "height": 7.6,
+            "floors": "地上 2 層",
+            "dwg_floors": "2R",
+            "polygon": [[-364.5, 398.5], [-328.0, 398.5], [-328.0, 410.5], [-364.5, 410.5], [-364.5, 398.5]],
+        },
+        {
+            "osm_id": 939922,
+            "centroid": [-320.25, 404.0],
+            "height": 11.4,
+            "floors": "地上 3 層",
+            "dwg_floors": "3R",
+            "polygon": [[-328.0, 397.5], [-312.5, 397.5], [-312.5, 410.5], [-328.0, 410.5], [-328.0, 397.5]],
+        },
+    ]
+    for rp in rail_parts:
+        dwg_buildings.append({
+            "osm_id": rp["osm_id"],
+            "dwg_layer": "AERIAL",
+            "dwg_floors": rp["dwg_floors"],
+            "name": "鐵道技術中心",
+            "code": "鐵道",
+            "en": "Railway Technology Center",
+            "zone": "west",
+            "zone_label": "西校區・運動休憩區",
+            "category": "workshop",
+            "floors": rp["floors"],
+            "height": rp["height"],
+            "color": "#94a3b8",
+            "roof_color": "#475569",
+            "fixed_wall_color": False,
+            "brick_wall": False,
+            "centroid": rp["centroid"],
+            "lat": 22.7520,
+            "lon": 120.3282,
+            "polygon": rp["polygon"],
+            "holes": [],
+            "desc": "位於西校區 I 棟產業創新園區南側之「鐵道技術中心」，支援軌道工程檢測、號誌系統與鐵道技術研發。",
+            "is_campus": True,
+            "from_dwg": True,
+        })
+
     bundle["buildings"] = dwg_buildings
     bundle["dwg_lines"] = dwg_lines
 
-    # Remove former Parking Lot 5 (redeveloped into 南區毒化災訓練中心)
-    bundle["parkings"] = [pk for pk in bundle.get("parkings", []) if pk.get("name") != "第五停車場"]
+    # Remove former Parking Lot 5 (redeveloped into 南區毒化災訓練中心) & add 東校區機車停車場
+    bundle["parkings"] = [
+        pk for pk in bundle.get("parkings", [])
+        if pk.get("name") not in ("第五停車場", "東校區機車停車場")
+    ]
+    bundle["parkings"].append({
+        "name": "東校區機車停車場",
+        "centroid": [363.0, -285.0],
+        "polygon": [],
+    })
+
+    # Correct sports court & archery range labels and centers to match 0.25m aerial orthophoto
+    leisures = [l for l in bundle.get("leisures", []) if l.get("osm_id") != 999001]
+    for l in leisures:
+        cx, cz = l.get("centroid", [0, 0])
+        if 0 <= cx <= 65 and -180 <= cz <= -120:
+            # Former 籃球場X3 north of 敬業樓 is actually 射箭場
+            l["name"] = "射箭場"
+            l["sport"] = "archery"
+            l["centroid"] = [36.0, -145.0]
+        elif -190 <= cx <= -130 and 125 <= cz <= 170:
+            # North court block (was wrongly labeled 排球場X6) is 網球場 X3
+            l["name"] = "網球場 X3"
+            l["sport"] = "tennis"
+            l["centroid"] = [-160.0, 144.0]
+        elif -190 <= cx <= -130 and 240 <= cz <= 290:
+            # South court block (was 籃球場X3) is 籃球場 X4
+            l["name"] = "籃球場 X4"
+            l["sport"] = "basketball"
+            l["centroid"] = [-160.0, 268.0]
+    leisures.append({
+        "osm_id": 999001,
+        "name": "排球場 X6",
+        "leisure": "pitch",
+        "sport": "volleyball",
+        "centroid": [-160.0, 203.0],
+        "polygon": [],
+    })
+    bundle["leisures"] = leisures
     if "p5" in bundle.get("routing", {}).get("nodes", {}):
         bundle["routing"]["nodes"]["p5"]["name"] = "南區毒化災訓練中心"
         bundle["routing"]["nodes"]["p5"]["x"] = 408
