@@ -607,6 +607,7 @@ def main():
         "walk_06": (327.0, 61.0),   # ⑥ 時光噴泉 (exact circular basin center)
         "walk_07": (396.0, 30.0),   # ⑦ 公共藝術－360度 (exact oval base)
         "walk_08": (434.0, 23.0),   # ⑧ 公共藝術－翱翔科技天空 (exact grid plaza edge)
+        "walk_13": (507.0, -203.0), # ⑬ 公共藝術－知識拼圖 (paved walkway entrance between C/D)
     }
     for lm in bundle.get("walking_landmarks", []):
         if lm.get("id") in lm_fixes:
