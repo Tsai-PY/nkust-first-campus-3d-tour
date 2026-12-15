@@ -203,6 +203,8 @@
           const tileTex = loader.load(tileUrl, (loaded) => {
             if (ty === 1) {
               this.inpaintHighwayOnTile(loaded.image, minX, minZ, tileW, tileD, tileMat);
+            } else if (tx === 1 && ty === 0) {
+              this.inpaintBuildingLeanOnTile(loaded.image, minX, minZ, tileW, tileD, tileMat);
             }
           });
           tileTex.encoding = THREE.sRGBEncoding;
@@ -285,6 +287,115 @@
             }
           }
         }
+        ctx.putImageData(imgData, 0, 0);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = 16;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        targetMat.map = tex;
+        targetMat.needsUpdate = true;
+      } catch (e) {}
+    }
+
+    /** Inpaint leaned roof overhang strips south of B棟 & R棟 on tile_1_0 using adjacent concrete/tree pixels */
+    inpaintBuildingLeanOnTile(img, tileMinX, tileMinZ, tileW, tileD, targetMat) {
+      if (!img || !img.width || !img.height) return;
+      try {
+        const targets = DATA.buildings.filter(
+          (b) => (b.code === "B棟" || b.code === "R棟") && (b.height || 0) >= 12 && b.polygon && b.polygon.length >= 3
+        );
+        if (!targets.length) return;
+
+        const w = img.width;
+        const h = img.height;
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const src = new Uint8ClampedArray(imgData.data);
+        const dst = imgData.data;
+
+        const ptInPoly = (px, pz, poly) => {
+          let inside = false;
+          for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+            const xi = poly[i][0], zi = poly[i][1];
+            const xj = poly[j][0], zj = poly[j][1];
+            if ((zi > pz) !== (zj > pz) && px < ((xj - xi) * (pz - zi)) / ((zj - zi) || 1e-9) + xi) {
+              inside = !inside;
+            }
+          }
+          return inside;
+        };
+
+        // Precompute shifted roof polygons (footprint shifted by relief lean + 1.2m eave margin)
+        const allFootprints = targets.map((b) => b.polygon);
+        const leanPolys = targets.map((b) => {
+          const bh = b.height || 19;
+          const dx = bh * 0.042;
+          const dz = bh * 0.155;
+          // Expand shifted polygon slightly outward by 1.2m around its centroid to catch roof parapet/eave edge
+          const cx = b.centroid[0] + dx;
+          const cz = b.centroid[1] + dz;
+          const shifted = b.polygon.map((p) => {
+            const sx = p[0] + dx;
+            const sz = p[1] + dz;
+            const vx = sx - cx;
+            const vz = sz - cz;
+            const len = Math.hypot(vx, vz) || 1;
+            return [sx + (vx / len) * 1.2, sz + (vz / len) * 1.2];
+          });
+          return { shifted, dx, dz };
+        });
+
+        // Restrict scan to B棟 + R棟 bounding box (X in [636, 792], Z in [-272, -172])
+        const minPx = Math.max(0, Math.floor(((636 - tileMinX) / tileW) * w));
+        const maxPx = Math.min(w - 1, Math.ceil(((792 - tileMinX) / tileW) * w));
+        const minPy = Math.max(0, Math.floor(((-272 - tileMinZ) / tileD) * h));
+        const maxPy = Math.min(h - 1, Math.ceil(((-172 - tileMinZ) / tileD) * h));
+
+        for (let py = minPy; py <= maxPy; py++) {
+          const wz = tileMinZ + (py / h) * tileD;
+          for (let px = minPx; px <= maxPx; px++) {
+            const wx = tileMinX + (px / w) * tileW;
+            // Skip pixels covered by any actual 3D building footprint
+            let insideFootprint = false;
+            for (let k = 0; k < allFootprints.length; k++) {
+              if (ptInPoly(wx, wz, allFootprints[k])) {
+                insideFootprint = true;
+                break;
+              }
+            }
+            if (insideFootprint) continue;
+
+            // Check if this ground pixel falls inside a leaned roof overhang
+            let hit = null;
+            for (let k = 0; k < leanPolys.length; k++) {
+              if (ptInPoly(wx, wz, leanPolys[k].shifted)) {
+                hit = leanPolys[k];
+                break;
+              }
+            }
+            if (!hit) continue;
+
+            // Sample clean pavement/tree pixel ~5.5m further south-southeast (outside leaned roof)
+            const sx = wx + hit.dx * 1.55;
+            const sz = wz + hit.dz * 1.55;
+            const spx = Math.max(0, Math.min(w - 1, Math.round(((sx - tileMinX) / tileW) * w)));
+            const spy = Math.max(0, Math.min(h - 1, Math.round(((sz - tileMinZ) / tileD) * h)));
+            const sIdx = (spy * w + spx) * 4;
+            const oIdx = (py * w + px) * 4;
+            dst[oIdx] = src[sIdx];
+            dst[oIdx + 1] = src[sIdx + 1];
+            dst[oIdx + 2] = src[sIdx + 2];
+          }
+        }
+
         ctx.putImageData(imgData, 0, 0);
         const tex = new THREE.CanvasTexture(canvas);
         tex.encoding = THREE.sRGBEncoding;
@@ -694,14 +805,21 @@
         extrudeGeo.rotateX(-Math.PI / 2);
 
         // Project exact world-space Google Satellite UVs onto roof cap vertices (materialIndex === 0)
+        // Compensate aerial orthophoto relief displacement (building lean) on tall B棟 & R棟 roofs
+        let uvDx = 0.0;
+        let uvDz = 0.0;
+        if ((b.code === "B棟" || b.code === "R棟") && height >= 12) {
+          uvDx = height * 0.042;
+          uvDz = height * 0.155;
+        }
         const posAttr = extrudeGeo.attributes.position;
         const uvAttr = extrudeGeo.attributes.uv;
         if (extrudeGeo.groups && uvAttr) {
           extrudeGeo.groups.forEach((grp) => {
             if (grp.materialIndex === 0) {
               for (let i = grp.start; i < grp.start + grp.count; i++) {
-                const vx = posAttr.getX(i);
-                const vz = posAttr.getZ(i);
+                const vx = posAttr.getX(i) + uvDx;
+                const vz = posAttr.getZ(i) + uvDz;
                 const u = (vx - (-830.0)) / 2000.0;
                 const v = 1.0 - (vz - (-625.0)) / 1350.0;
                 uvAttr.setXY(i, u, v);
