@@ -943,7 +943,7 @@
         // Add floating 3D label for named campus buildings (skip generic auxiliary sheds)
         if (b.is_campus && b.code !== "設施" && !labeledNames.has(b.name)) {
           labeledNames.add(b.name);
-          const tag = b.name === "圖書資訊大樓" ? "J棟 圖資大樓・B1創夢工場" : `${b.code} ${b.name}`;
+          const tag = b.name === "圖書資訊大樓" ? "J棟 圖資大樓・B1創夢工場" : (b.code && b.code !== b.name ? `${b.code} ${b.name}` : b.name);
           const border = b.name === "圖書資訊大樓" ? "#fb7185" : b.zone === "east" ? "#38bdf8" : "#34d399";
           const sprite = this.createLabelSprite(tag, "rgba(15,23,42,0.86)", border, 0.95);
           sprite.position.set(cx, baseY + height + 10, cz);
