@@ -127,7 +127,7 @@
         metalness: 0.02,
       });
 
-      const satTex = new THREE.TextureLoader().load("assets/maps/nkust_aerial_4k.jpg", (loadedTex) => {
+      const satTex = new THREE.TextureLoader().load("assets/maps/nkust_aerial_4k.jpg?v=20261217b", (loadedTex) => {
         this.applySatelliteWallTones(loadedTex.image);
         this.applyCleanSatelliteRoofTexture(loadedTex.image);
       });
@@ -153,10 +153,10 @@
 
       this.terrainMatGreen = matGreen;
 
-      // 2x2 Seamless Native 0.25 m/px Ultra-HD Terrain Tile Grid (cropped at Z=+525 to preserve south frontage & West Gate)
+      // 2x2 Seamless Native 0.25 m/px Ultra-HD Terrain Tile Grid (Z in [-500, +525])
       const tileW = 1000;
       const rowBounds = [
-        { minZ: -625, tileD: 675, segZ: 32 }, // ty=0: Z in [-625, +50]  (4000x2700)
+        { minZ: -500, tileD: 550, segZ: 28 }, // ty=0: Z in [-500, +50]  (4000x2200)
         { minZ: 50, tileD: 475, segZ: 24 },   // ty=1: Z in [+50, +525]  (4000x1900)
       ];
       const cLow = new THREE.Color("#4d7c4f");
@@ -202,7 +202,7 @@
             metalness: 0.0,
           });
 
-          const tileUrl = `assets/maps/tiles/tile_${tx}_${ty}.jpg`;
+          const tileUrl = `assets/maps/tiles/tile_${tx}_${ty}.jpg?v=20261217b`;
           const tileTex = loader.load(tileUrl, (loaded) => {
             if (ty === 1) {
               this.inpaintHighwayOnTile(loaded.image, minX, minZ, tileW, tileD, tileMat);
@@ -227,7 +227,7 @@
 
       // Subtle GIS coordinate grid overlay (centered on cropped campus bounds)
       const grid = new THREE.GridHelper(2000, 40, 0x38bdf8, 0x1e293b);
-      grid.position.set(170, -0.3, -50);
+      grid.position.set(170, -0.3, 12.5);
       grid.material.opacity = 0.12;
       grid.material.transparent = true;
       this.groups.terrain.add(grid);
@@ -477,13 +477,13 @@
 
         const minPx = Math.max(0, Math.floor(((125 + 830) / 2000) * w));
         const maxPx = Math.min(w - 1, Math.ceil(((285 + 830) / 2000) * w));
-        const minPy = Math.max(0, Math.floor(((55 + 625) / 1150) * h));
-        const maxPy = Math.min(h - 1, Math.ceil(((140 + 625) / 1150) * h));
+        const minPy = Math.max(0, Math.floor(((55 + 500) / 1025) * h));
+        const maxPy = Math.min(h - 1, Math.ceil(((140 + 500) / 1025) * h));
 
         const shiftDist = 26.0; // Sample clean highway lanes 26m north & south of the bridge
 
         for (let py = minPy; py <= maxPy; py++) {
-          const wz = -625.0 + (py / h) * 1150.0;
+          const wz = -500.0 + (py / h) * 1025.0;
           for (let px = minPx; px <= maxPx; px++) {
             const wx = -830.0 + (px / w) * 2000.0;
             const dx = wx - bx;
@@ -504,9 +504,9 @@
               const sWz = wz + hz * shiftDist;
 
               const npx = Math.max(0, Math.min(w - 1, Math.round(((nWx + 830.0) / 2000.0) * w)));
-              const npy = Math.max(0, Math.min(h - 1, Math.round(((nWz + 625.0) / 1150.0) * h)));
+              const npy = Math.max(0, Math.min(h - 1, Math.round(((nWz + 500.0) / 1025.0) * h)));
               const spx = Math.max(0, Math.min(w - 1, Math.round(((sWx + 830.0) / 2000.0) * w)));
-              const spy = Math.max(0, Math.min(h - 1, Math.round(((sWz + 625.0) / 1150.0) * h)));
+              const spy = Math.max(0, Math.min(h - 1, Math.round(((sWz + 500.0) / 1025.0) * h)));
 
               const nIdx = (npy * w + npx) * 4;
               const sIdx = (spy * w + spx) * 4;
@@ -586,7 +586,7 @@
         const cx = entry.data.centroid[0];
         const cz = entry.data.centroid[1];
         const u = Math.max(0.01, Math.min(0.99, (cx - (-830.0)) / 2000.0));
-        const v = Math.max(0.01, Math.min(0.99, (cz - (-625.0)) / 1150.0));
+        const v = Math.max(0.01, Math.min(0.99, (cz - (-500.0)) / 1025.0));
         const px = Math.floor(u * img.width);
         const py = Math.floor(v * img.height);
 
@@ -846,7 +846,7 @@
                 const vx = posAttr.getX(i) + uvDx;
                 const vz = posAttr.getZ(i) + uvDz;
                 const u = (vx - (-830.0)) / 2000.0;
-                const v = 1.0 - (vz - (-625.0)) / 1150.0;
+                const v = 1.0 - (vz - (-500.0)) / 1025.0;
                 uvAttr.setXY(i, u, v);
               }
             }
@@ -1051,7 +1051,7 @@
         for (let i = 0; i < pos.count; i++) {
           v.fromBufferAttribute(pos, i).applyMatrix4(planeMesh.matrixWorld);
           const u = (v.x - (-830.0)) / 2000.0;
-          const vv = 1.0 - (v.z - (-625.0)) / 1150.0;
+          const vv = 1.0 - (v.z - (-500.0)) / 1025.0;
           uv.setXY(i, u, vv);
         }
         uv.needsUpdate = true;

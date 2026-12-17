@@ -553,11 +553,11 @@
   const mmCanvas = document.getElementById("minimap-canvas");
   const mmCtx = mmCanvas.getContext("2d");
   const MM_BOUNDS = { minX: -560, maxX: 980, minZ: -400, maxZ: 470 };
-  const SAT_BOUNDS = { minX: -830, maxX: 1170, minZ: -625, maxZ: 525 };
+  const SAT_BOUNDS = { minX: -830, maxX: 1170, minZ: -500, maxZ: 525 };
   const mmSatImg = new Image();
   let mmSatLoaded = false;
   mmSatImg.onload = () => { mmSatLoaded = true; };
-  mmSatImg.src = "assets/maps/nkust_aerial_4k.jpg";
+  mmSatImg.src = "assets/maps/nkust_aerial_4k.jpg?v=20261217b";
 
   function worldToMM(x, z) {
     const u = (x - MM_BOUNDS.minX) / (MM_BOUNDS.maxX - MM_BOUNDS.minX);
