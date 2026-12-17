@@ -127,62 +127,98 @@
         metalness: 0.02,
       });
 
-      const satTex = new THREE.TextureLoader().load("assets/maps/nkust_aerial_4k.jpg?v=20261217b", (loadedTex) => {
-        this.applySatelliteWallTones(loadedTex.image);
-        this.applyCleanSatelliteRoofTexture(loadedTex.image);
-      });
-      satTex.encoding = THREE.sRGBEncoding;
-      satTex.anisotropy = 16;
-      satTex.minFilter = THREE.LinearMipmapLinearFilter;
-      satTex.magFilter = THREE.LinearFilter;
-      this.satTexture = satTex;
+      const loader = new THREE.TextureLoader();
+      const isMobile = typeof window !== "undefined" && (window.innerWidth < 768 || /iPhone|iPad|Android/i.test(navigator.userAgent));
+      this.isMobileDevice = isMobile;
+      this.lodLoader = loader;
+      this.lod1Cache = {};
+      this.lastLodCheck = 0;
+      this.frustum = new THREE.Frustum();
+      this.projScreenMatrix = new THREE.Matrix4();
+
+      // 1. Instant LOD 0 Overview Texture (~127 KB) for sub-second First Paint on mobile & weak networks
+      const lod0Tex = loader.load("assets/maps/tiles_lod/lod0_overview.jpg?v=20261217lod");
+      lod0Tex.encoding = THREE.sRGBEncoding;
+      lod0Tex.anisotropy = isMobile ? 4 : 8;
+      lod0Tex.wrapS = THREE.ClampToEdgeWrapping;
+      lod0Tex.wrapT = THREE.ClampToEdgeWrapping;
+      lod0Tex.minFilter = THREE.LinearMipmapLinearFilter;
+      lod0Tex.magFilter = THREE.LinearFilter;
+      this.satTexture = lod0Tex;
 
       this.satRoofMat = new THREE.MeshStandardMaterial({
-        map: satTex,
+        map: lod0Tex,
         color: 0xffffff,
         roughness: 1.0,
         metalness: 0.0,
       });
 
       this.bridgeDeckMat = new THREE.MeshStandardMaterial({
-        map: satTex,
+        map: lod0Tex,
         color: 0xffffff,
         roughness: 1.0,
         metalness: 0.0,
       });
 
+      // Defer 2K roof & wall-tone upgrade until after First Paint (non-blocking)
+      setTimeout(() => {
+        const roof2k = loader.load("assets/maps/tiles_lod/lod1_roof_2k.jpg?v=20261217lod", (loadedTex) => {
+          this.satTexture = loadedTex;
+          this.bridgeDeckMat.map = loadedTex;
+          this.bridgeDeckMat.needsUpdate = true;
+          this.applySatelliteWallTones(loadedTex.image);
+          this.applyCleanSatelliteRoofTexture(loadedTex.image);
+        });
+        roof2k.encoding = THREE.sRGBEncoding;
+        roof2k.anisotropy = isMobile ? 4 : 16;
+        roof2k.minFilter = THREE.LinearMipmapLinearFilter;
+        roof2k.magFilter = THREE.LinearFilter;
+      }, 350);
+
       this.terrainMatGreen = matGreen;
 
-      // 2x2 Seamless Native 0.25 m/px Ultra-HD Terrain Tile Grid (Z in [-430, +525])
-      const tileW = 1000;
-      const rowBounds = [
-        { minZ: -430, tileD: 480, segZ: 24 }, // ty=0: Z in [-430, +50]  (4000x1920)
-        { minZ: 50, tileD: 475, segZ: 24 },   // ty=1: Z in [+50, +525]  (4000x1900)
+      // 2. 4x4 Frustum-Culled Multi-Level LOD Terrain Grid (LOD0 instant -> LOD1 2x2 -> LOD2 4x4 0.25m/px)
+      const subW = 500;
+      const rowDefs = [
+        { minZ: -430, subD: 240, ty: 0, sy: 0 },
+        { minZ: -190, subD: 240, ty: 0, sy: 1 },
+        { minZ: 50, subD: 237.5, ty: 1, sy: 0 },
+        { minZ: 287.5, subD: 237.5, ty: 1, sy: 1 },
       ];
       const cLow = new THREE.Color("#4d7c4f");
       const cMid = new THREE.Color("#5d8c52");
       const cHigh = new THREE.Color("#709458");
       const cPond = new THREE.Color("#3b6e5c");
       const tmp = new THREE.Color();
-      const loader = new THREE.TextureLoader();
 
-      for (let ty = 0; ty < 2; ty++) {
-        const { minZ, tileD, segZ } = rowBounds[ty];
-        for (let tx = 0; tx < 2; tx++) {
-          const minX = -830 + tx * tileW;
-          const centerX = minX + tileW * 0.5;
-          const centerZ = minZ + tileD * 0.5;
+      for (let gy = 0; gy < 4; gy++) {
+        const { minZ, subD, ty, sy } = rowDefs[gy];
+        for (let gx = 0; gx < 4; gx++) {
+          const tx = gx >> 1;
+          const sx = gx & 1;
+          const minX = -830 + gx * subW;
+          const centerX = minX + subW * 0.5;
+          const centerZ = minZ + subD * 0.5;
 
-          const geo = new THREE.PlaneGeometry(tileW, tileD, 48, segZ);
+          const geo = new THREE.PlaneGeometry(subW, subD, 24, 12);
           geo.rotateX(-Math.PI / 2);
           geo.translate(centerX, 0, centerZ);
 
           const pos = geo.attributes.position;
+          const uv = geo.attributes.uv;
           const colors = new Float32Array(pos.count * 3);
+          const localUVs = new Float32Array(pos.count * 2);
           for (let i = 0; i < pos.count; i++) {
             const x = pos.getX(i);
             const z = pos.getZ(i);
             pos.setY(i, this.getTerrainY(x, z));
+
+            // Save local [0,1] UVs for LOD2 and set initial LOD0 overview UVs
+            const lu = (x - minX) / subW;
+            const lv = 1.0 - (z - minZ) / subD;
+            localUVs[i * 2] = lu;
+            localUVs[i * 2 + 1] = lv;
+            uv.setXY(i, (x - (-830.0)) / 2000.0, 1.0 - (z - (-430.0)) / 955.0);
 
             const normH = Math.max(0, Math.min(1, (this.getRawElevation(x, z) - 11) / 17));
             tmp.copy(cLow).lerp(cMid, Math.min(1, normH * 1.4));
@@ -193,35 +229,40 @@
             colors[i * 3 + 1] = tmp.g;
             colors[i * 3 + 2] = tmp.b;
           }
+          uv.needsUpdate = true;
           geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
           geo.computeVertexNormals();
+          geo.computeBoundingSphere();
 
           const tileMat = new THREE.MeshStandardMaterial({
+            map: lod0Tex,
             color: 0xffffff,
             roughness: 1.0,
             metalness: 0.0,
           });
 
-          const tileUrl = `assets/maps/tiles/tile_${tx}_${ty}.jpg?v=20261217b`;
-          const tileTex = loader.load(tileUrl, (loaded) => {
-            if (ty === 1) {
-              this.inpaintHighwayOnTile(loaded.image, minX, minZ, tileW, tileD, tileMat);
-            } else if (tx === 1 && ty === 0) {
-              this.inpaintBuildingLeanOnTile(loaded.image, minX, minZ, tileW, tileD, tileMat);
-            }
-          });
-          tileTex.encoding = THREE.sRGBEncoding;
-          tileTex.anisotropy = 16;
-          tileTex.wrapS = THREE.ClampToEdgeWrapping;
-          tileTex.wrapT = THREE.ClampToEdgeWrapping;
-          tileTex.minFilter = THREE.LinearMipmapLinearFilter;
-          tileTex.magFilter = THREE.LinearFilter;
-          tileMat.map = tileTex;
-
           const mesh = new THREE.Mesh(geo, tileMat);
           mesh.receiveShadow = true;
           this.groups.terrain.add(mesh);
-          this.terrainTiles.push({ mesh, satMat: tileMat });
+          this.terrainTiles.push({
+            mesh,
+            geo,
+            satMat: tileMat,
+            localUVs,
+            gx,
+            gy,
+            tx,
+            ty,
+            sx,
+            sy,
+            minX,
+            minZ,
+            subW,
+            subD,
+            center: new THREE.Vector3(centerX, 0, centerZ),
+            lod: 0,
+            loadingLod: 0,
+          });
         }
       }
 
@@ -231,6 +272,173 @@
       grid.material.opacity = 0.12;
       grid.material.transparent = true;
       this.groups.terrain.add(grid);
+    }
+
+    /** Remap a terrain sub-tile's UVs for LOD1 (2x2) or LOD2 (4x4) */
+    applyTileUVMode(tile, mode) {
+      const uv = tile.geo.attributes.uv;
+      const luv = tile.localUVs;
+      const count = uv.count;
+      if (mode === 1) {
+        for (let i = 0; i < count; i++) {
+          uv.setXY(i, (luv[i * 2] + tile.sx) * 0.5, (luv[i * 2 + 1] + (1 - tile.sy)) * 0.5);
+        }
+      } else if (mode === 2) {
+        for (let i = 0; i < count; i++) {
+          uv.setXY(i, luv[i * 2], luv[i * 2 + 1]);
+        }
+      }
+      uv.needsUpdate = true;
+    }
+
+    /** Progressive Frustum-Culled 3D Tiles / Quadtree LOD Streaming Manager */
+    updateLOD(camera) {
+      if (!camera || !this.terrainTiles.length) return;
+      const now = performance.now();
+      if (now - this.lastLodCheck < 240) return;
+      this.lastLodCheck = now;
+
+      this.projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      this.frustum.setFromProjectionMatrix(this.projScreenMatrix);
+
+      const lod2Dist = this.isMobileDevice ? 320 : 480;
+      const lod1Dist = this.isMobileDevice ? 680 : 960;
+      let maxActiveLod = 0;
+      let lod2Loaded = 0;
+
+      for (let i = 0; i < this.terrainTiles.length; i++) {
+        const t = this.terrainTiles[i];
+        if (t.lod === 2) lod2Loaded++;
+        if (t.lod > maxActiveLod) maxActiveLod = t.lod;
+
+        if (!this.frustum.intersectsObject(t.mesh)) continue;
+        const dist = camera.position.distanceTo(t.center);
+
+        // Upgrade to LOD 2 (0.25m/px native 4x4 sub-tile) only when zoomed in & visible in frustum
+        if (dist < lod2Dist && t.lod < 2 && t.loadingLod < 2) {
+          t.loadingLod = 2;
+          const url = `assets/maps/tiles_lod/lod2_${t.gx}_${t.gy}.jpg?v=20261217lod`;
+          const tex = this.lodLoader.load(url, (loaded) => {
+            t.lod = 2;
+            this.applyTileUVMode(t, 2);
+            t.satMat.map = loaded;
+            t.satMat.needsUpdate = true;
+            // Apply targeted canvas inpainting only on the exact sub-tiles overlapping bridge or B/R overhang
+            if ((t.gx === 1 || t.gx === 2) && t.gy === 2) {
+              this.inpaintHighwayOnTile(loaded.image, t.minX, t.minZ, t.subW, t.subD, t.satMat);
+            } else if ((t.gx === 2 || t.gx === 3) && (t.gy === 0 || t.gy === 1)) {
+              this.inpaintBuildingLeanOnTile(loaded.image, t.minX, t.minZ, t.subW, t.subD, t.satMat);
+            }
+          });
+          tex.encoding = THREE.sRGBEncoding;
+          tex.anisotropy = this.isMobileDevice ? 4 : 16;
+          tex.wrapS = THREE.ClampToEdgeWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+        } else if (dist < lod1Dist && t.lod < 1 && t.loadingLod < 1) {
+          // Upgrade to LOD 1 (medium 2x2 tile, ~115KB shared across its 4 sub-tiles)
+          t.loadingLod = 1;
+          const k = `${t.tx}_${t.ty}`;
+          const applyLod1 = (loaded) => {
+            if (t.lod >= 2) return;
+            t.lod = 1;
+            this.applyTileUVMode(t, 1);
+            t.satMat.map = loaded;
+            t.satMat.needsUpdate = true;
+          };
+          if (this.lod1Cache[k] && this.lod1Cache[k].image) {
+            applyLod1(this.lod1Cache[k]);
+          } else {
+            const url = `assets/maps/tiles_lod/lod1_${t.tx}_${t.ty}.jpg?v=20261217lod`;
+            const tex = this.lodLoader.load(url, (loaded) => {
+              this.lod1Cache[k] = loaded;
+              applyLod1(loaded);
+            });
+            tex.encoding = THREE.sRGBEncoding;
+            tex.anisotropy = this.isMobileDevice ? 4 : 8;
+            tex.wrapS = THREE.ClampToEdgeWrapping;
+            tex.wrapT = THREE.ClampToEdgeWrapping;
+            tex.minFilter = THREE.LinearMipmapLinearFilter;
+            tex.magFilter = THREE.LinearFilter;
+          }
+        }
+      }
+
+      // Lazy on-demand streaming of 初芽 3D LAS point cloud when camera approaches walk_14 ([740, -268])
+      if (this.chuyaAnchor && !this.chuyaLoaded && !this.chuyaLoading) {
+        const dChuya = Math.hypot(camera.position.x - 740, camera.position.z - (-268));
+        if (dChuya < 240) {
+          this.loadChuyaPointCloud();
+        }
+      }
+
+      // Update live LOD badge if present
+      const pill = document.getElementById("lod-status-pill");
+      if (pill) {
+        pill.textContent = lod2Loaded > 0
+          ? `3D Tiles LOD 2 (${lod2Loaded}/16 高清塊)`
+          : maxActiveLod >= 1
+          ? "3D Tiles LOD 1 (中解析串流)"
+          : "3D Tiles LOD 0 (極速預覽)";
+      }
+    }
+
+    /** Dynamically load & decode quantized RGB point cloud for ⑭ 公共藝術－初芽 on demand */
+    loadChuyaPointCloud() {
+      if (this.chuyaLoaded || this.chuyaLoading || !this.chuyaAnchor) return;
+      this.chuyaLoading = true;
+      const mountPC = () => {
+        const pc = window.NKUST_CHUYA_PC;
+        if (!pc || !pc.b64 || !pc.points) return;
+        const binStr = atob(pc.b64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        const view = new DataView(bytes.buffer);
+        const n = pc.points;
+        const unit = pc.unit_scale || 0.001;
+        const displayScale = 1.8;
+        const positions = new Float32Array(n * 3);
+        const colors = new Float32Array(n * 3);
+        const srgbToLinear = (c) => {
+          const s = c / 255.0;
+          return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        };
+        for (let i = 0; i < n; i++) {
+          const off = i * 9;
+          positions[i * 3] = view.getInt16(off, true) * unit * displayScale;
+          positions[i * 3 + 1] = view.getInt16(off + 2, true) * unit * displayScale;
+          positions[i * 3 + 2] = view.getInt16(off + 4, true) * unit * displayScale;
+          colors[i * 3] = srgbToLinear(bytes[off + 6]);
+          colors[i * 3 + 1] = srgbToLinear(bytes[off + 7]);
+          colors[i * 3 + 2] = srgbToLinear(bytes[off + 8]);
+        }
+        const pcGeo = new THREE.BufferGeometry();
+        pcGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+        pcGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+        const pcMat = new THREE.PointsMaterial({
+          size: 0.14,
+          vertexColors: true,
+          sizeAttenuation: true,
+        });
+        const pointsMesh = new THREE.Points(pcGeo, pcMat);
+        pointsMesh.position.y = 0.35;
+        if (this.chuyaPlaceholder) {
+          this.chuyaAnchor.remove(this.chuyaPlaceholder);
+          this.chuyaPlaceholder = null;
+        }
+        this.chuyaAnchor.add(pointsMesh);
+        this.chuyaLoaded = true;
+      };
+      if (window.NKUST_CHUYA_PC) {
+        mountPC();
+      } else {
+        const sc = document.createElement("script");
+        sc.src = "data/chuya_pointcloud.js?v=20261217lod";
+        sc.async = true;
+        sc.onload = mountPC;
+        document.body.appendChild(sc);
+      }
     }
 
     /** Inpaint National Highway No. 1 lanes underneath University Bridge directly on a 0.25m/px terrain tile */
@@ -1272,59 +1480,24 @@
           tab.position.set(4.1, 3.6, 0);
           g.add(mainBlock, tab);
         } else if (lm.art_style === "first_sprout") {
-          const pc = window.NKUST_CHUYA_PC;
-          if (pc && pc.b64 && pc.points > 0) {
-            const binStr = atob(pc.b64);
-            const bytes = new Uint8Array(binStr.length);
-            for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-            const view = new DataView(bytes.buffer);
-            const n = pc.points;
-            const unit = pc.unit_scale || 0.001;
-            const displayScale = 1.8; // 3.01m real scan -> 5.4m visible sculpture height
-            const positions = new Float32Array(n * 3);
-            const colors = new Float32Array(n * 3);
-            const srgbToLinear = (c) => {
-              const s = c / 255.0;
-              return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-            };
-            for (let i = 0; i < n; i++) {
-              const off = i * 9;
-              positions[i * 3] = view.getInt16(off, true) * unit * displayScale;
-              positions[i * 3 + 1] = view.getInt16(off + 2, true) * unit * displayScale;
-              positions[i * 3 + 2] = view.getInt16(off + 4, true) * unit * displayScale;
-              colors[i * 3] = srgbToLinear(bytes[off + 6]);
-              colors[i * 3 + 1] = srgbToLinear(bytes[off + 7]);
-              colors[i * 3 + 2] = srgbToLinear(bytes[off + 8]);
-            }
-            const pcGeo = new THREE.BufferGeometry();
-            pcGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-            pcGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-            const pcMat = new THREE.PointsMaterial({
-              size: 0.14,
-              vertexColors: true,
-              sizeAttenuation: true,
-            });
-            const pointsMesh = new THREE.Points(pcGeo, pcMat);
-            pointsMesh.position.y = 0.35;
+          // Subtle circular stone pedestal + lightweight LOD0 proxy; real 15,935-pt LAS point cloud streams lazily on proximity
+          const pedestal = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.35, 1.55, 0.35, 24),
+            new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 })
+          );
+          pedestal.position.y = 0.175;
+          pedestal.receiveShadow = true;
 
-            // Subtle circular stone pedestal under the real point-cloud sculpture
-            const pedestal = new THREE.Mesh(
-              new THREE.CylinderGeometry(1.35, 1.55, 0.35, 24),
-              new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 })
-            );
-            pedestal.position.y = 0.175;
-            pedestal.receiveShadow = true;
-            g.add(pedestal, pointsMesh);
-          } else {
-            const mat = new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.3, metalness: 0.5 });
-            const bud = new THREE.Mesh(new THREE.ConeGeometry(2.2, 8.5, 12), mat);
-            bud.position.y = 4.25;
-            const leaf = new THREE.Mesh(new THREE.SphereGeometry(1.8, 12, 12), mat);
-            leaf.scale.set(0.6, 1.5, 0.6);
-            leaf.position.set(1.2, 5.2, 0);
-            leaf.rotation.z = -0.35;
-            g.add(bud, leaf);
-          }
+          const proxy = new THREE.Mesh(
+            new THREE.ConeGeometry(1.1, 4.6, 10),
+            new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.4, metalness: 0.3 })
+          );
+          proxy.position.y = 2.65;
+          g.add(pedestal, proxy);
+          this.chuyaAnchor = g;
+          this.chuyaPlaceholder = proxy;
+          this.chuyaLoaded = false;
+          this.chuyaLoading = false;
         } else if (lm.art_style === "red_360") {
           const mat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.3, metalness: 0.45 });
           const ring = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.45, 10, 24, Math.PI * 1.4), mat);

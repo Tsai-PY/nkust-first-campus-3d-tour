@@ -18,7 +18,8 @@
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const isMobile = window.innerWidth < 768 || /iPhone|iPad|Android/i.test(navigator.userAgent);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputEncoding = THREE.sRGBEncoding;
@@ -557,7 +558,7 @@
   const mmSatImg = new Image();
   let mmSatLoaded = false;
   mmSatImg.onload = () => { mmSatLoaded = true; };
-  mmSatImg.src = "assets/maps/nkust_aerial_4k.jpg?v=20261217b";
+  mmSatImg.src = "assets/maps/tiles_lod/lod0_overview.jpg?v=20261217lod";
 
   function worldToMM(x, z) {
     const u = (x - MM_BOUNDS.minX) / (MM_BOUNDS.maxX - MM_BOUNDS.minX);
@@ -780,6 +781,7 @@
 
     TWEEN.update();
     builder.updateAnimations(dt, elapsed);
+    builder.updateLOD(camera);
 
     // Animate route traveler orb
     if (activeRoutePoints && routeBeacon) {

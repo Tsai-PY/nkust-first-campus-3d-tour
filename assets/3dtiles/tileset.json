@@ -1,0 +1,187 @@
+{
+  "asset": {
+    "version": "1.1",
+    "generator": "NKUST First Campus BlenderGIS 3D Tiles LOD Pipeline",
+    "compression": "Int16-Quantized-Binary (Meshopt-style 5cm grid)"
+  },
+  "geometricError": 120.0,
+  "root": {
+    "boundingVolume": {
+      "box": [
+        170,
+        0,
+        47.5,
+        1000,
+        0,
+        0,
+        0,
+        60,
+        0,
+        0,
+        0,
+        477.5
+      ]
+    },
+    "geometricError": 48.0,
+    "refine": "ADD",
+    "content": {
+      "uri": "lod0_landmarks.qbin"
+    },
+    "extras": {
+      "lod": 0,
+      "buildingCount": 188,
+      "bytes": 9914
+    },
+    "children": [
+      {
+        "boundingVolume": {
+          "box": [
+            -330,
+            0,
+            -190,
+            500,
+            0,
+            0,
+            0,
+            50,
+            0,
+            0,
+            0,
+            240
+          ]
+        },
+        "geometricError": 18.0,
+        "refine": "ADD",
+        "content": {
+          "uri": "lod1_context_q0.qbin"
+        },
+        "extras": {
+          "lod": 1,
+          "quadrant": 0,
+          "buildingCount": 19,
+          "bytes": 817
+        }
+      },
+      {
+        "boundingVolume": {
+          "box": [
+            670,
+            0,
+            -190,
+            500,
+            0,
+            0,
+            0,
+            50,
+            0,
+            0,
+            0,
+            240
+          ]
+        },
+        "geometricError": 18.0,
+        "refine": "ADD",
+        "content": {
+          "uri": "lod1_context_q1.qbin"
+        },
+        "extras": {
+          "lod": 1,
+          "quadrant": 1,
+          "buildingCount": 58,
+          "bytes": 1720
+        }
+      },
+      {
+        "boundingVolume": {
+          "box": [
+            -330,
+            0,
+            287.5,
+            500,
+            0,
+            0,
+            0,
+            50,
+            0,
+            0,
+            0,
+            237.5
+          ]
+        },
+        "geometricError": 18.0,
+        "refine": "ADD",
+        "content": {
+          "uri": "lod1_context_q2.qbin"
+        },
+        "extras": {
+          "lod": 1,
+          "quadrant": 2,
+          "buildingCount": 11,
+          "bytes": 357
+        }
+      },
+      {
+        "boundingVolume": {
+          "box": [
+            670,
+            0,
+            287.5,
+            500,
+            0,
+            0,
+            0,
+            50,
+            0,
+            0,
+            0,
+            237.5
+          ]
+        },
+        "geometricError": 18.0,
+        "refine": "ADD",
+        "content": {
+          "uri": "lod1_context_q3.qbin"
+        },
+        "extras": {
+          "lod": 1,
+          "quadrant": 3,
+          "buildingCount": 5,
+          "bytes": 243
+        }
+      }
+    ]
+  },
+  "terrainLodPyramid": {
+    "bounds": {
+      "minX": -830,
+      "maxX": 1170,
+      "minZ": -430,
+      "maxZ": 525
+    },
+    "lod0": {
+      "uri": "../maps/tiles_lod/lod0_overview.jpg",
+      "width": 1024,
+      "height": 489,
+      "maxDist": 9999
+    },
+    "lod1": {
+      "grid": [
+        2,
+        2
+      ],
+      "pattern": "../maps/tiles_lod/lod1_{tx}_{ty}.jpg",
+      "maxDist": 780
+    },
+    "lod2": {
+      "grid": [
+        4,
+        4
+      ],
+      "pattern": "../maps/tiles_lod/lod2_{gx}_{gy}.jpg",
+      "maxDist": 420
+    },
+    "roof2k": {
+      "uri": "../maps/tiles_lod/lod1_roof_2k.jpg"
+    }
+  }
+}
