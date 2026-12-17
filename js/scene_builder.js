@@ -153,10 +153,10 @@
 
       this.terrainMatGreen = matGreen;
 
-      // 2x2 Seamless Native 0.25 m/px Ultra-HD Terrain Tile Grid (Z in [-500, +525])
+      // 2x2 Seamless Native 0.25 m/px Ultra-HD Terrain Tile Grid (Z in [-420, +525])
       const tileW = 1000;
       const rowBounds = [
-        { minZ: -500, tileD: 550, segZ: 28 }, // ty=0: Z in [-500, +50]  (4000x2200)
+        { minZ: -420, tileD: 470, segZ: 24 }, // ty=0: Z in [-420, +50]  (4000x1880)
         { minZ: 50, tileD: 475, segZ: 24 },   // ty=1: Z in [+50, +525]  (4000x1900)
       ];
       const cLow = new THREE.Color("#4d7c4f");
@@ -477,13 +477,13 @@
 
         const minPx = Math.max(0, Math.floor(((125 + 830) / 2000) * w));
         const maxPx = Math.min(w - 1, Math.ceil(((285 + 830) / 2000) * w));
-        const minPy = Math.max(0, Math.floor(((55 + 500) / 1025) * h));
-        const maxPy = Math.min(h - 1, Math.ceil(((140 + 500) / 1025) * h));
+        const minPy = Math.max(0, Math.floor(((55 + 420) / 945) * h));
+        const maxPy = Math.min(h - 1, Math.ceil(((140 + 420) / 945) * h));
 
         const shiftDist = 26.0; // Sample clean highway lanes 26m north & south of the bridge
 
         for (let py = minPy; py <= maxPy; py++) {
-          const wz = -500.0 + (py / h) * 1025.0;
+          const wz = -420.0 + (py / h) * 945.0;
           for (let px = minPx; px <= maxPx; px++) {
             const wx = -830.0 + (px / w) * 2000.0;
             const dx = wx - bx;
@@ -504,9 +504,9 @@
               const sWz = wz + hz * shiftDist;
 
               const npx = Math.max(0, Math.min(w - 1, Math.round(((nWx + 830.0) / 2000.0) * w)));
-              const npy = Math.max(0, Math.min(h - 1, Math.round(((nWz + 500.0) / 1025.0) * h)));
+              const npy = Math.max(0, Math.min(h - 1, Math.round(((nWz + 420.0) / 945.0) * h)));
               const spx = Math.max(0, Math.min(w - 1, Math.round(((sWx + 830.0) / 2000.0) * w)));
-              const spy = Math.max(0, Math.min(h - 1, Math.round(((sWz + 500.0) / 1025.0) * h)));
+              const spy = Math.max(0, Math.min(h - 1, Math.round(((sWz + 420.0) / 945.0) * h)));
 
               const nIdx = (npy * w + npx) * 4;
               const sIdx = (spy * w + spx) * 4;
@@ -586,7 +586,7 @@
         const cx = entry.data.centroid[0];
         const cz = entry.data.centroid[1];
         const u = Math.max(0.01, Math.min(0.99, (cx - (-830.0)) / 2000.0));
-        const v = Math.max(0.01, Math.min(0.99, (cz - (-500.0)) / 1025.0));
+        const v = Math.max(0.01, Math.min(0.99, (cz - (-420.0)) / 945.0));
         const px = Math.floor(u * img.width);
         const py = Math.floor(v * img.height);
 
@@ -846,7 +846,7 @@
                 const vx = posAttr.getX(i) + uvDx;
                 const vz = posAttr.getZ(i) + uvDz;
                 const u = (vx - (-830.0)) / 2000.0;
-                const v = 1.0 - (vz - (-500.0)) / 1025.0;
+                const v = 1.0 - (vz - (-420.0)) / 945.0;
                 uvAttr.setXY(i, u, v);
               }
             }
@@ -1051,7 +1051,7 @@
         for (let i = 0; i < pos.count; i++) {
           v.fromBufferAttribute(pos, i).applyMatrix4(planeMesh.matrixWorld);
           const u = (v.x - (-830.0)) / 2000.0;
-          const vv = 1.0 - (v.z - (-500.0)) / 1025.0;
+          const vv = 1.0 - (v.z - (-420.0)) / 945.0;
           uv.setXY(i, u, vv);
         }
         uv.needsUpdate = true;
