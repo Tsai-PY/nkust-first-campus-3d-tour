@@ -1269,14 +1269,59 @@
           tab.position.set(4.1, 3.6, 0);
           g.add(mainBlock, tab);
         } else if (lm.art_style === "first_sprout") {
-          const mat = new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.3, metalness: 0.5 });
-          const bud = new THREE.Mesh(new THREE.ConeGeometry(2.2, 8.5, 12), mat);
-          bud.position.y = 4.25;
-          const leaf = new THREE.Mesh(new THREE.SphereGeometry(1.8, 12, 12), mat);
-          leaf.scale.set(0.6, 1.5, 0.6);
-          leaf.position.set(1.2, 5.2, 0);
-          leaf.rotation.z = -0.35;
-          g.add(bud, leaf);
+          const pc = window.NKUST_CHUYA_PC;
+          if (pc && pc.b64 && pc.points > 0) {
+            const binStr = atob(pc.b64);
+            const bytes = new Uint8Array(binStr.length);
+            for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+            const view = new DataView(bytes.buffer);
+            const n = pc.points;
+            const unit = pc.unit_scale || 0.001;
+            const displayScale = 1.8; // 3.01m real scan -> 5.4m visible sculpture height
+            const positions = new Float32Array(n * 3);
+            const colors = new Float32Array(n * 3);
+            const srgbToLinear = (c) => {
+              const s = c / 255.0;
+              return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            };
+            for (let i = 0; i < n; i++) {
+              const off = i * 9;
+              positions[i * 3] = view.getInt16(off, true) * unit * displayScale;
+              positions[i * 3 + 1] = view.getInt16(off + 2, true) * unit * displayScale;
+              positions[i * 3 + 2] = view.getInt16(off + 4, true) * unit * displayScale;
+              colors[i * 3] = srgbToLinear(bytes[off + 6]);
+              colors[i * 3 + 1] = srgbToLinear(bytes[off + 7]);
+              colors[i * 3 + 2] = srgbToLinear(bytes[off + 8]);
+            }
+            const pcGeo = new THREE.BufferGeometry();
+            pcGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+            pcGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+            const pcMat = new THREE.PointsMaterial({
+              size: 0.14,
+              vertexColors: true,
+              sizeAttenuation: true,
+            });
+            const pointsMesh = new THREE.Points(pcGeo, pcMat);
+            pointsMesh.position.y = 0.35;
+
+            // Subtle circular stone pedestal under the real point-cloud sculpture
+            const pedestal = new THREE.Mesh(
+              new THREE.CylinderGeometry(1.35, 1.55, 0.35, 24),
+              new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 })
+            );
+            pedestal.position.y = 0.175;
+            pedestal.receiveShadow = true;
+            g.add(pedestal, pointsMesh);
+          } else {
+            const mat = new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.3, metalness: 0.5 });
+            const bud = new THREE.Mesh(new THREE.ConeGeometry(2.2, 8.5, 12), mat);
+            bud.position.y = 4.25;
+            const leaf = new THREE.Mesh(new THREE.SphereGeometry(1.8, 12, 12), mat);
+            leaf.scale.set(0.6, 1.5, 0.6);
+            leaf.position.set(1.2, 5.2, 0);
+            leaf.rotation.z = -0.35;
+            g.add(bud, leaf);
+          }
         } else if (lm.art_style === "red_360") {
           const mat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.3, metalness: 0.45 });
           const ring = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.45, 10, 24, Math.PI * 1.4), mat);
