@@ -25,28 +25,43 @@
 
 html, body {
   width: 100%;
-  height: 100%;
+  height: 100dvh;
   overflow: hidden;
-  font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+  overscroll-behavior: none;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
   background: #0b1120;
   color: var(--text-primary);
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, a, .tab-btn, .icon-btn, .dock-btn {
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input, textarea, select {
+  font-size: 16px;
 }
 
 #canvas-container {
   position: fixed;
   inset: 0;
   width: 100%;
-  height: 100%;
+  height: 100dvh;
+  touch-action: none;
   z-index: 1;
 }
 
-/* Top HUD Header */
+/* Top HUD Header with iOS Safe Area */
 .hud-header {
   position: fixed;
-  top: 14px;
-  left: 14px;
-  right: 14px;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  right: calc(14px + env(safe-area-inset-right, 0px));
   z-index: 20;
   display: flex;
   align-items: center;
@@ -750,9 +765,88 @@ dialog.map-dialog img {
   to { transform: rotate(360deg); }
 }
 
-@media (max-width: 900px) {
+/* Offline Status Toast */
+.offline-banner {
+  position: fixed;
+  top: calc(74px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%) translateY(-12px);
+  z-index: 90;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(180, 83, 9, 0.94);
+  color: #fef3c7;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  white-space: nowrap;
+}
+
+.offline-banner.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Safe-Area Adjustments for Sidebar, Bottom Controls & Modals (iPhone & iPad PWA) */
+.sidebar {
+  top: calc(78px + env(safe-area-inset-top, 0px));
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+
+.bottom-dock,
+.bottom-bar {
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+}
+
+.minimap-box {
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+
+.dpad-overlay {
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+
+/* iPad Portrait / Landscape Responsive */
+@media (max-width: 1024px) {
   .gis-badges, .telemetry-pill { display: none; }
-  .sidebar { width: 200px; }
-  .minimap-box { display: none; }
-  .dpad-overlay { left: 14px; }
+}
+
+/* iPhone Native App Touch Experience */
+@media (max-width: 767px) {
+  .brand-card {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .brand-logo {
+    width: 34px;
+    height: 34px;
+    font-size: 16px;
+  }
+  .brand-title h1 {
+    font-size: 13.5px;
+  }
+  .brand-title p {
+    display: none;
+  }
+  .icon-btn,
+  .tab-btn,
+  .dpad-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .sidebar {
+    width: min(78vw, 240px);
+  }
+  .minimap-box {
+    display: none;
+  }
+  .dpad-overlay {
+    left: calc(14px + env(safe-area-inset-left, 0px));
+  }
 }

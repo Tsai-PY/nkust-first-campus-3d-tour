@@ -2,11 +2,24 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="高科大3D導覽" />
+  <meta name="theme-color" content="#0b1120" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/icon-180.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png" />
   <title>國立高雄科技大學（第一校區）BlenderGIS 立體校園導覽系統</title>
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=20261219pwa" />
 </head>
 <body>
+  <!-- Offline Status Toast -->
+  <div id="offline-banner" class="offline-banner" role="status" aria-live="polite">
+    📡 目前處於離線模式，正使用本機快取顯示 3D 校園場景
+  </div>
+
   <!-- Loading Overlay -->
   <div id="loading-screen">
     <div class="spinner"></div>
@@ -194,5 +207,22 @@
   <script src="data/nkust_campus_bundle.js"></script>
   <script src="js/scene_builder.js?v=20261217lod"></script>
   <script src="js/app.js?v=20261217lod"></script>
+  <script>
+    // Register PWA Service Worker & Offline Banner
+    (function () {
+      const banner = document.getElementById("offline-banner");
+      const syncOnline = () => {
+        if (banner) banner.classList.toggle("visible", !navigator.onLine);
+      };
+      window.addEventListener("online", syncOnline);
+      window.addEventListener("offline", syncOnline);
+      syncOnline();
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").catch(() => {});
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

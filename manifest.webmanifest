@@ -1,0 +1,32 @@
+{
+  "name": "國立高雄科技大學（第一校區）3D 立體校園導覽",
+  "short_name": "高科大3D導覽",
+  "description": "國立高雄科技大學第一校區 BlenderGIS 3D 立體校園導覽系統（支援 iPhone / iPad 全螢幕原生 App 體驗與離線快取）",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0b1120",
+  "background_color": "#0b1120",
+  "lang": "zh-Hant",
+  "icons": [
+    {
+      "src": "assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
