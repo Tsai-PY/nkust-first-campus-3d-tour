@@ -488,7 +488,7 @@
         });
         const pointsMesh = new THREE.Points(pcGeo, pcMat);
         pointsMesh.position.y = 0.2;
-        pointsMesh.rotation.y = Math.PI / 4; // Rotate 45° in place
+        pointsMesh.rotation.y = Math.PI; // Rotate 180° (45° + 135°) in place
         if (this.puzzlePlaceholder) {
           this.puzzleAnchor.remove(this.puzzlePlaceholder);
           this.puzzlePlaceholder = null;
@@ -1547,7 +1547,7 @@
           tab.rotation.x = Math.PI / 2;
           tab.position.set(2.4, 1.6, 0);
           proxyGroup.add(mainBlock, tab);
-          proxyGroup.rotation.y = Math.PI / 4;
+          proxyGroup.rotation.y = Math.PI;
           g.add(proxyGroup);
           this.puzzleAnchor = g;
           this.puzzlePlaceholder = proxyGroup;
