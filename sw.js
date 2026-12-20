@@ -1,5 +1,5 @@
 // NKUST First Campus 3D Tour — Service Worker (App Shell + Progressive LOD Tile Cache)
-const CACHE_NAME = "nkust-3d-pwa-v20261220c";
+const CACHE_NAME = "nkust-3d-pwa-v20261220d";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -9,7 +9,7 @@ const APP_SHELL = [
   "./libs/OrbitControls.js",
   "./libs/tween.umd.js",
   "./data/nkust_campus_bundle.js",
-  "./js/scene_builder.js?v=20261220c",
+  "./js/scene_builder.js?v=20261220d",
   "./js/app.js?v=20261217lod",
   "./assets/icons/icon-180.png",
   "./assets/icons/icon-192.png",
@@ -37,7 +37,23 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Cache-first with background refresh for static assets & LOD tiles
+  // Network-first for HTML/JS/CSS so updates appear immediately; Cache-first for heavy images/tiles
+  const isCode = req.mode === "navigate" || /\.(html|js|css)(\?|$)/i.test(url.pathname);
+  if (isCode) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200 && res.type === "basic") {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
