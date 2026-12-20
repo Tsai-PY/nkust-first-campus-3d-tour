@@ -373,6 +373,14 @@
         }
       }
 
+      // Lazy on-demand streaming of 知識拼圖 3D LAS point cloud when camera approaches walk_13 ([507, -203])
+      if (this.puzzleAnchor && !this.puzzleLoaded && !this.puzzleLoading) {
+        const dPuzzle = Math.hypot(camera.position.x - 507, camera.position.z - (-203));
+        if (dPuzzle < 240) {
+          this.loadPuzzlePointCloud();
+        }
+      }
+
       // Update live LOD badge if present
       const pill = document.getElementById("lod-status-pill");
       if (pill) {
@@ -435,6 +443,63 @@
       } else {
         const sc = document.createElement("script");
         sc.src = "data/chuya_pointcloud.js?v=20261217lod";
+        sc.async = true;
+        sc.onload = mountPC;
+        document.body.appendChild(sc);
+      }
+    }
+
+    /** Dynamically load & decode quantized RGB point cloud for ⑬ 公共藝術－知識拼圖 on demand */
+    loadPuzzlePointCloud() {
+      if (this.puzzleLoaded || this.puzzleLoading || !this.puzzleAnchor) return;
+      this.puzzleLoading = true;
+      const mountPC = () => {
+        const pc = window.NKUST_PUZZLE_PC;
+        if (!pc || !pc.b64 || !pc.points) return;
+        const binStr = atob(pc.b64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        const view = new DataView(bytes.buffer);
+        const n = pc.points;
+        const unit = pc.unit_scale || 0.001;
+        const displayScale = 1.4; // 4.0m x 6.3m x 2.52m real scan -> crisp plaza-scale sculpture
+        const positions = new Float32Array(n * 3);
+        const colors = new Float32Array(n * 3);
+        const srgbToLinear = (c) => {
+          const s = c / 255.0;
+          return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        };
+        for (let i = 0; i < n; i++) {
+          const off = i * 9;
+          positions[i * 3] = view.getInt16(off, true) * unit * displayScale;
+          positions[i * 3 + 1] = view.getInt16(off + 2, true) * unit * displayScale;
+          positions[i * 3 + 2] = view.getInt16(off + 4, true) * unit * displayScale;
+          colors[i * 3] = srgbToLinear(bytes[off + 6]);
+          colors[i * 3 + 1] = srgbToLinear(bytes[off + 7]);
+          colors[i * 3 + 2] = srgbToLinear(bytes[off + 8]);
+        }
+        const pcGeo = new THREE.BufferGeometry();
+        pcGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+        pcGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+        const pcMat = new THREE.PointsMaterial({
+          size: 0.18,
+          vertexColors: true,
+          sizeAttenuation: true,
+        });
+        const pointsMesh = new THREE.Points(pcGeo, pcMat);
+        pointsMesh.position.y = 0.2;
+        if (this.puzzlePlaceholder) {
+          this.puzzleAnchor.remove(this.puzzlePlaceholder);
+          this.puzzlePlaceholder = null;
+        }
+        this.puzzleAnchor.add(pointsMesh);
+        this.puzzleLoaded = true;
+      };
+      if (window.NKUST_PUZZLE_PC) {
+        mountPC();
+      } else {
+        const sc = document.createElement("script");
+        sc.src = "data/puzzle_pointcloud.js?v=20261220";
         sc.async = true;
         sc.onload = mountPC;
         document.body.appendChild(sc);
@@ -1472,13 +1537,20 @@
             g.add(bar);
           }
         } else if (lm.art_style === "knowledge_puzzle") {
-          const mat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.2 });
-          const mainBlock = new THREE.Mesh(new THREE.BoxGeometry(7.2, 7.2, 2.2), mat);
-          mainBlock.position.y = 3.6;
-          const tab = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 2.2, 16), mat);
+          // Lightweight LOD0 proxy; real 14,864-pt 3DGS/LiDAR point cloud streams lazily on proximity
+          const proxyGroup = new THREE.Group();
+          const mat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.2 });
+          const mainBlock = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.2, 1.4), mat);
+          mainBlock.position.y = 1.6;
+          const tab = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1.4, 14), mat);
           tab.rotation.x = Math.PI / 2;
-          tab.position.set(4.1, 3.6, 0);
-          g.add(mainBlock, tab);
+          tab.position.set(2.4, 1.6, 0);
+          proxyGroup.add(mainBlock, tab);
+          g.add(proxyGroup);
+          this.puzzleAnchor = g;
+          this.puzzlePlaceholder = proxyGroup;
+          this.puzzleLoaded = false;
+          this.puzzleLoading = false;
         } else if (lm.art_style === "first_sprout") {
           // Subtle circular stone pedestal + lightweight LOD0 proxy; real 15,935-pt LAS point cloud streams lazily on proximity
           const pedestal = new THREE.Mesh(
