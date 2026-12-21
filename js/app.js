@@ -121,8 +121,19 @@
     return base;
   }
 
-  // 4. Camera Fly-To Helper
+  // 4. Camera Fly-To Helper (respects prefers-reduced-motion)
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function announceA11y(msg) {
+    const el = document.getElementById("a11y-announcer");
+    if (el && msg) el.textContent = msg;
+  }
+
   function flyTo(tx, tz, dist = 165, elev = 125, duration = 950) {
+    if (prefersReducedMotion) duration = Math.min(duration, 120);
     if (currentMode !== "orbit") setMode("orbit");
     stopAutoTour();
     const ty = builder.getTerrainY(tx, tz) + 8;
@@ -759,15 +770,191 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  // Initialize UI
+  // Initialize UI + Loading Progress Steps
+  const setLoadProgress = (pct, text) => {
+    const scr = document.getElementById("loading-screen");
+    const fill = document.getElementById("loading-progress-fill");
+    const step = document.getElementById("loading-step");
+    if (scr) scr.setAttribute("aria-valuenow", String(pct));
+    if (fill) fill.style.width = `${pct}%`;
+    if (step) step.textContent = `${pct}% — ${text}`;
+  };
+
+  setLoadProgress(45, "正在建立 3D 校園館舍與 14 處地標清單…");
   renderBuildingList();
   renderWalkingList();
   initRoutingUI();
+  setLoadProgress(85, "正在套用 LOD 0 航照底圖與視角控制…");
 
-  // Hide loading screen
+  // Credits & Privacy Dialog
+  const creditsDialog = document.getElementById("credits-dialog");
+  const btnOpenCredits = document.getElementById("btn-open-credits");
+  const btnCloseCredits = document.getElementById("btn-close-credits");
+  if (creditsDialog && btnOpenCredits) {
+    btnOpenCredits.addEventListener("click", () => creditsDialog.showModal());
+  }
+  if (creditsDialog && btnCloseCredits) {
+    btnCloseCredits.addEventListener("click", () => creditsDialog.close());
+  }
+
+  // Quality LOD Mode Selector
+  const qualitySelect = document.getElementById("quality-select");
+  if (qualitySelect) {
+    qualitySelect.addEventListener("change", (e) => {
+      builder.setQualityMode(e.target.value);
+      announceA11y(`已切換畫質模式為 ${e.target.options[e.target.selectedIndex].text}`);
+    });
+  }
+
+  // Accessible Font Scale Toggle
+  const btnFontNormal = document.getElementById("btn-font-normal");
+  const btnFontLarge = document.getElementById("btn-font-large");
+  const setFontScale = (scale) => {
+    document.documentElement.setAttribute("data-font-scale", scale);
+    if (btnFontNormal) {
+      btnFontNormal.classList.toggle("active", scale === "normal");
+      btnFontNormal.setAttribute("aria-pressed", String(scale === "normal"));
+    }
+    if (btnFontLarge) {
+      btnFontLarge.classList.toggle("active", scale === "large");
+      btnFontLarge.setAttribute("aria-pressed", String(scale === "large"));
+    }
+  };
+  if (btnFontNormal) btnFontNormal.addEventListener("click", () => setFontScale("normal"));
+  if (btnFontLarge) btnFontLarge.addEventListener("click", () => setFontScale("large"));
+
+  // Deep Link Share Button (#building=... or #landmark=...)
+  const btnShare = document.getElementById("btn-info-share");
+  if (btnShare) {
+    btnShare.addEventListener("click", () => {
+      if (!selectedItem) return;
+      const hash =
+        selectedItem.kind === "building"
+          ? `#building=${encodeURIComponent(selectedItem.item.name)}`
+          : `#landmark=${encodeURIComponent(selectedItem.item.id)}`;
+      const shareUrl = `${window.location.origin}${window.location.pathname}${hash}`;
+      try {
+        window.history.replaceState(null, "", hash);
+      } catch (e) {}
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(shareUrl).then(() => {
+          const orig = btnShare.textContent;
+          btnShare.textContent = "✅ 已複製";
+          announceA11y("已複製地標分享連結");
+          setTimeout(() => { btnShare.textContent = orig; }, 1800);
+        }).catch(() => { window.prompt("複製分享連結：", shareUrl); });
+      } else {
+        window.prompt("複製分享連結：", shareUrl);
+      }
+    });
+  }
+
+  // Accessible Route Notice (Wheelchair / Ramp / Elevator)
+  const routeAccessibleChk = document.getElementById("route-accessible");
+  const btnCalcRouteEl = document.getElementById("btn-calc-route");
+  if (routeAccessibleChk && btnCalcRouteEl) {
+    btnCalcRouteEl.addEventListener("click", () => {
+      if (!routeAccessibleChk.checked) return;
+      setTimeout(() => {
+        const rs = document.getElementById("route-summary");
+        if (rs && rs.style.display !== "none" && !rs.dataset.a11yAppended) {
+          const note = document.createElement("div");
+          note.style.cssText = "margin-top:6px;padding:6px 8px;border-radius:8px;background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.38);color:#a7f3d0;font-size:11.5px;";
+          note.textContent = "♿ 無障礙路線指引：全程優先使用平坦步道、大學橋無障礙坡道及各館舍無障礙電梯。";
+          rs.appendChild(note);
+        }
+      }, 30);
+    });
+  }
+
+  // Mini-Map Keyboard Navigation (Arrow keys pan camera)
+  const mmCanvasEl = document.getElementById("minimap-canvas");
+  if (mmCanvasEl) {
+    mmCanvasEl.addEventListener("keydown", (e) => {
+      const step = 45;
+      let dx = 0, dz = 0;
+      if (e.key === "ArrowLeft") dx = -step;
+      else if (e.key === "ArrowRight") dx = step;
+      else if (e.key === "ArrowUp") dz = -step;
+      else if (e.key === "ArrowDown") dz = step;
+      else return;
+      e.preventDefault();
+      controls.target.x += dx;
+      controls.target.z += dz;
+      camera.position.x += dx;
+      camera.position.z += dz;
+      announceA11y(`已移動視角至座標 X ${Math.round(controls.target.x)}, Z ${Math.round(controls.target.z)}`);
+    });
+  }
+
+  // Bilingual UI Toggle (中文 <-> English)
+  let currentLang = "zh";
+  const btnLang = document.getElementById("btn-lang");
+  const applyLang = (lang) => {
+    currentLang = lang;
+    document.documentElement.lang = lang === "en" ? "en" : "zh-Hant";
+    const h1 = document.querySelector(".brand-title h1");
+    const sub = document.querySelector(".brand-title p");
+    const search = document.getElementById("building-search");
+    const tabs = document.querySelectorAll(".tab-btn");
+    if (lang === "en") {
+      if (btnLang) btnLang.textContent = "🌐 中文";
+      if (h1) h1.textContent = "NKUST First Campus — 3D GIS Tour";
+      if (sub) sub.textContent = "East Campus (Yanchao) ✕ University Bridge ✕ West Campus (Nanzi)";
+      if (search) search.placeholder = "Search buildings, colleges, dorms, parking…";
+      const enTabs = ["Buildings", "Landmarks", "Route", "Layers"];
+      tabs.forEach((t, i) => { if (enTabs[i]) t.textContent = enTabs[i]; });
+      document.getElementById("btn-toggle-sidebar").textContent = "☰ Menu";
+      document.getElementById("btn-open-map").textContent = "🗺️ Map";
+      if (btnOpenCredits) btnOpenCredits.textContent = "ⓘ Credits";
+    } else {
+      if (btnLang) btnLang.textContent = "🌐 EN";
+      if (h1) h1.textContent = "國立高雄科技大學・第一校區 3D 立體校園導覽";
+      if (sub) sub.textContent = "NKUST First Campus — 東校區（燕巢大學路1號）✕ 大學橋 ✕ 西校區（楠梓卓越路2號）";
+      if (search) search.placeholder = "搜尋大樓、學院、宿舍、停車場、創夢工場…";
+      const zhTabs = ["館舍", "景點", "導航", "圖層"];
+      tabs.forEach((t, i) => { if (zhTabs[i]) t.textContent = zhTabs[i]; });
+      document.getElementById("btn-toggle-sidebar").textContent = "☰ 導覽面板";
+      document.getElementById("btn-open-map").textContent = "🗺️ 散步地圖";
+      if (btnOpenCredits) btnOpenCredits.textContent = "ⓘ 授權";
+    }
+    announceA11y(lang === "en" ? "Switched interface to English" : "已切換為繁體中文介面");
+  };
+  if (btnLang) {
+    btnLang.addEventListener("click", () => applyLang(currentLang === "zh" ? "en" : "zh"));
+  }
+
+  // Handle URL Hash Deep Links (#building=<name> or #landmark=<id>) for Campus QR Codes
+  const handleDeepLink = () => {
+    const h = window.location.hash || "";
+    if (h.startsWith("#building=")) {
+      const targetName = decodeURIComponent(h.slice(10));
+      const b = DATA.buildings.find((x) => x.name === targetName || x.code === targetName);
+      if (b) {
+        flyTo(b.centroid[0], b.centroid[1], 145, 95);
+        showInfoCard("building", b);
+        announceA11y(`已飛覽至 ${b.name}`);
+      }
+    } else if (h.startsWith("#landmark=")) {
+      const targetId = decodeURIComponent(h.slice(10));
+      const lm = DATA.walking_landmarks.find((x) => x.id === targetId || x.name === targetId);
+      if (lm) {
+        flyTo(lm.x, lm.z, 95, 65);
+        showInfoCard("landmark", lm);
+        announceA11y(`已飛覽至 ${lm.name}`);
+      }
+    }
+  };
+  window.addEventListener("hashchange", handleDeepLink);
+
+  // Hide loading screen smoothly at 100%
   setTimeout(() => {
-    document.getElementById("loading-screen").classList.add("hidden");
-  }, 450);
+    setLoadProgress(100, "3D 校園場景載入完成！");
+    setTimeout(() => {
+      document.getElementById("loading-screen").classList.add("hidden");
+      handleDeepLink();
+    }, 150);
+  }, 320);
 
   // 12. Main Render Loop
   const clock = new THREE.Clock();

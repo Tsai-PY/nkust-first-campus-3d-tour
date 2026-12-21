@@ -291,6 +291,12 @@
       uv.needsUpdate = true;
     }
 
+    /** Set user-selected LOD quality cap: 'auto' | 'low' (LOD0) | 'med' (LOD1) | 'high' (LOD2) */
+    setQualityMode(mode) {
+      this.qualityMode = mode || "auto";
+      this.lastLodCheck = 0; // trigger immediate re-evaluation
+    }
+
     /** Progressive Frustum-Culled 3D Tiles / Quadtree LOD Streaming Manager */
     updateLOD(camera) {
       if (!camera || !this.terrainTiles.length) return;
@@ -301,8 +307,11 @@
       this.projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       this.frustum.setFromProjectionMatrix(this.projScreenMatrix);
 
-      const lod2Dist = this.isMobileDevice ? 320 : 480;
-      const lod1Dist = this.isMobileDevice ? 680 : 960;
+      const qMode = this.qualityMode || "auto";
+      const allowLod1 = qMode !== "low";
+      const allowLod2 = qMode === "auto" || qMode === "high";
+      const lod2Dist = qMode === "high" ? 720 : (this.isMobileDevice ? 320 : 480);
+      const lod1Dist = qMode === "high" ? 1300 : (this.isMobileDevice ? 680 : 960);
       let maxActiveLod = 0;
       let lod2Loaded = 0;
 
@@ -314,8 +323,8 @@
         if (!this.frustum.intersectsObject(t.mesh)) continue;
         const dist = camera.position.distanceTo(t.center);
 
-        // Upgrade to LOD 2 (0.25m/px native 4x4 sub-tile) only when zoomed in & visible in frustum
-        if (dist < lod2Dist && t.lod < 2 && t.loadingLod < 2) {
+        // Upgrade to LOD 2 (0.25m/px native 4x4 sub-tile) only when allowed, zoomed in & visible in frustum
+        if (allowLod2 && dist < lod2Dist && t.lod < 2 && t.loadingLod < 2) {
           t.loadingLod = 2;
           const url = `assets/maps/tiles_lod/lod2_${t.gx}_${t.gy}.jpg?v=20261217lod`;
           const tex = this.lodLoader.load(url, (loaded) => {
@@ -336,7 +345,7 @@
           tex.wrapT = THREE.ClampToEdgeWrapping;
           tex.minFilter = THREE.LinearMipmapLinearFilter;
           tex.magFilter = THREE.LinearFilter;
-        } else if (dist < lod1Dist && t.lod < 1 && t.loadingLod < 1) {
+        } else if (allowLod1 && dist < lod1Dist && t.lod < 1 && t.loadingLod < 1) {
           // Upgrade to LOD 1 (medium 2x2 tile, ~115KB shared across its 4 sub-tiles)
           t.loadingLod = 1;
           const k = `${t.tx}_${t.ty}`;

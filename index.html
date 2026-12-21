@@ -2,6 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self';" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -15,20 +16,27 @@
   <link rel="stylesheet" href="css/style.css?v=20261219pwa" />
 </head>
 <body>
-  <!-- Offline Status Toast -->
-  <div id="offline-banner" class="offline-banner" role="status" aria-live="polite">
+  <!-- Accessibility Skip Link & Screen Reader Live Announcer -->
+  <a href="#sidebar" class="sr-only skip-link">跳至校園館舍與景點導覽清單</a>
+  <div id="a11y-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Offline Status Toast (hidden unless actually offline) -->
+  <div id="offline-banner" class="offline-banner" role="status" aria-live="polite" hidden>
     📡 目前處於離線模式，正使用本機快取顯示 3D 校園場景
   </div>
 
-  <!-- Loading Overlay -->
-  <div id="loading-screen">
-    <div class="spinner"></div>
-    <h2 style="font-size:18px;font-weight:700;">正在載入高雄科大第一校區 3D GIS 場景…</h2>
-    <p style="font-size:12.5px;color:#94a3b8;">BlenderGIS UTM 投影・OpenStreetMap 建築・SRTM/Copernicus DEM 地形</p>
+  <!-- Loading Overlay with Real Progress Indicator -->
+  <div id="loading-screen" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="15" aria-label="3D 校園場景載入進度">
+    <div class="spinner" aria-hidden="true"></div>
+    <h2 style="font-size:18px;font-weight:700;" id="loading-title">正在載入高雄科大第一校區 3D GIS 場景…</h2>
+    <div class="loading-progress-track">
+      <div class="loading-progress-fill" id="loading-progress-fill" style="width:15%;"></div>
+    </div>
+    <p style="font-size:12.5px;color:#cbd5e1;" id="loading-step">15% — 正在初始化 3D 地形與 DEM 高程模型…</p>
   </div>
 
   <!-- 3D WebGL Canvas -->
-  <div id="canvas-container"></div>
+  <div id="canvas-container" role="region" aria-label="國立高雄科技大學第一校區 3D 立體校園互動場景（可使用左側館舍與景點清單進行鍵盤導覽）"></div>
 
   <!-- Top HUD -->
   <header class="hud-header">
@@ -46,12 +54,14 @@
     </div>
 
     <div class="hud-top-right">
-      <div class="telemetry-pill" id="telemetry-pill" title="即時地理座標與海拔高程">
+      <div class="telemetry-pill" id="telemetry-pill" title="即時地理座標與海拔高程" aria-label="目前游標地理座標與海拔高程">
         <span>座標 <strong id="tel-coord">22.7556°N, 120.3316°E</strong></span>
         <span>高程 <strong id="tel-elev">18.5 m</strong></span>
       </div>
-      <button class="icon-btn" id="btn-toggle-sidebar" title="收合／展開導覽面板">☰ 導覽面板</button>
-      <button class="icon-btn" id="btn-open-map" title="檢視官方第一校區散步地圖原圖">🗺️ 散步地圖原圖</button>
+      <button class="icon-btn" id="btn-lang" title="切換中文／英文介面" aria-label="切換中文與英文介面 Switch Language">🌐 EN</button>
+      <button class="icon-btn" id="btn-toggle-sidebar" title="收合／展開導覽面板" aria-label="收合或展開左側導覽面板" aria-expanded="true">☰ 導覽面板</button>
+      <button class="icon-btn" id="btn-open-map" title="檢視官方第一校區散步地圖原圖" aria-label="檢視官方第一校區散步地圖原圖">🗺️ 散步地圖</button>
+      <button class="icon-btn" id="btn-open-credits" title="資料來源、授權與隱私聲明" aria-label="開啟資料來源授權與隱私聲明">ⓘ 授權</button>
     </div>
   </header>
 
@@ -89,9 +99,14 @@
           <label for="route-to">終點 (Destination)</label>
           <select class="route-select" id="route-to"></select>
 
+          <label class="layer-row" style="margin-top:4px;">
+            <span>♿ 無障礙路線（優先坡道／電梯）</span>
+            <input type="checkbox" id="route-accessible" aria-label="優先規劃輪椅與無障礙坡道電梯路線" />
+          </label>
+
           <div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:4px;">
-            <button class="primary-btn" id="btn-calc-route">🧭 規劃 3D 步行／鐵馬路線</button>
-            <button class="secondary-btn" id="btn-clear-route">清除</button>
+            <button class="primary-btn" id="btn-calc-route" aria-label="規劃 3D 步行或鐵馬路線">🧭 規劃 3D 路線</button>
+            <button class="secondary-btn" id="btn-clear-route" aria-label="清除規劃路線">清除</button>
           </div>
         </div>
 
@@ -104,31 +119,46 @@
       <!-- Tab 4: BlenderGIS Layers & Lighting -->
       <section class="tab-panel" id="tab-gis">
         <div class="zone-heading">☀️ 天候與日照模式</div>
-        <div class="lighting-btns">
-          <button class="secondary-btn lighting-btn active" data-light="day">☀️ 日間</button>
-          <button class="secondary-btn lighting-btn" data-light="sunset">🌇 落陽坡夕陽</button>
-          <button class="secondary-btn lighting-btn" data-light="night">🌙 夜間燈景</button>
+        <div class="lighting-btns" role="group" aria-label="日照模式切換">
+          <button class="secondary-btn lighting-btn active" data-light="day" aria-pressed="true" aria-label="日間模式">☀️ 日間</button>
+          <button class="secondary-btn lighting-btn" data-light="sunset" aria-pressed="false" aria-label="落陽坡夕陽模式">🌇 夕陽</button>
+          <button class="secondary-btn lighting-btn" data-light="night" aria-pressed="false" aria-label="夜間燈景模式">🌙 夜間</button>
+        </div>
+
+        <div class="zone-heading">⚡ 畫質與無障礙顯示</div>
+        <div class="route-form" style="margin-bottom:8px;">
+          <label for="quality-select">3D Tiles 航照畫質模式</label>
+          <select class="route-select" id="quality-select" aria-label="選擇 3D Tiles 航照畫質等級">
+            <option value="auto" selected>自動 LOD（依距離動態串流）</option>
+            <option value="low">省電模式（鎖定 LOD 0・最省流量）</option>
+            <option value="med">均衡模式（最高 LOD 1・中解析）</option>
+            <option value="high">高清模式（最高 LOD 2・0.25m 原生）</option>
+          </select>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px;">
+            <button class="secondary-btn active" id="btn-font-normal" aria-pressed="true" aria-label="標準字級">A 標準字級</button>
+            <button class="secondary-btn" id="btn-font-large" aria-pressed="false" aria-label="放大字級">A+ 放大字級</button>
+          </div>
         </div>
 
         <div class="zone-heading">⛰️ BlenderGIS DEM 地形高程</div>
         <div class="slider-group">
-          <label>
+          <label for="dem-scale-slider">
             <span>地形垂直誇張倍數 (DEM Scale)</span>
             <strong id="dem-scale-val">1.0x</strong>
           </label>
-          <input type="range" id="dem-scale-slider" min="0" max="3" step="0.2" value="1" />
+          <input type="range" id="dem-scale-slider" min="0" max="3" step="0.2" value="1" aria-label="調整地形垂直誇張倍數" />
         </div>
 
         <div class="zone-heading">🗂️ 開放資料圖層切換</div>
-        <label class="layer-row"><span>✈️ 4K 高解析航照正射影像底圖</span><input type="checkbox" id="lyr-satellite" checked /></label>
+        <label class="layer-row"><span>✈️ 多層級航照正射影像底圖</span><input type="checkbox" id="lyr-satellite" checked /></label>
         <label class="layer-row"><span>📐 1/1000 DWG 實測道路／圍牆線框</span><input type="checkbox" id="lyr-dwg-cad" /></label>
         <label class="layer-row"><span>🏗️ 3D 建築貼合航照影像（屋頂＋立面）</span><input type="checkbox" id="lyr-bld-sat" checked /></label>
-        <label class="layer-row"><span>🏢 校內建築 (OSM 實測輪廓)</span><input type="checkbox" id="lyr-campus" checked /></label>
-        <label class="layer-row"><span>🏙️ 校外周邊建物 (OSM Context)</span><input type="checkbox" id="lyr-context" checked /></label>
+        <label class="layer-row"><span>🏢 校內建築 (DWG/OSM 實測輪廓)</span><input type="checkbox" id="lyr-campus" checked /></label>
+        <label class="layer-row"><span>🏙️ 校外周邊建物 (Context)</span><input type="checkbox" id="lyr-context" checked /></label>
         <label class="layer-row"><span>🏷️ 3D 建築與景點標籤</span><input type="checkbox" id="lyr-labels" checked /></label>
         <label class="layer-row"><span>🎨 14 處散步地圖公共藝術</span><input type="checkbox" id="lyr-art" checked /></label>
-        <label class="layer-row"><span>🚗 國道一號即時模擬車流</span><input type="checkbox" id="lyr-traffic" checked /></label>
-        <label class="layer-row"><span>🅿️ 停車場與 YouBike 2.0 站點</span><input type="checkbox" id="lyr-poi" checked /></label>
+        <label class="layer-row"><span>🚗 國道一號模擬車流（視覺模擬）</span><input type="checkbox" id="lyr-traffic" checked /></label>
+        <label class="layer-row"><span>🅿️ 停車場與 YouBike 2.0（靜態站點）</span><input type="checkbox" id="lyr-poi" checked /></label>
 
         <div style="margin-top:10px;padding:10px;border-radius:10px;background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.28);font-size:11.5px;line-height:1.55;color:#cbd5e1;">
           <strong>BlenderGIS 整合說明：</strong><br />
@@ -150,22 +180,23 @@
     <p class="info-desc" id="info-desc"></p>
     <div class="info-specs" id="info-specs"></div>
     <div class="info-actions">
-      <button class="primary-btn" id="btn-info-fly">📍 拉近檢視</button>
-      <button class="secondary-btn" id="btn-info-route">🧭 導航至此</button>
+      <button class="primary-btn" id="btn-info-fly" aria-label="拉近檢視此建築或景點">📍 拉近檢視</button>
+      <button class="secondary-btn" id="btn-info-route" aria-label="規劃路線導航至此">🧭 導航至此</button>
+      <button class="secondary-btn" id="btn-info-share" aria-label="複製此地標的分享網址">🔗 分享</button>
     </div>
   </section>
 
   <!-- Virtual D-Pad (Visible in Walk / Bike Mode) -->
-  <div class="dpad-overlay" id="dpad-overlay">
+  <div class="dpad-overlay" id="dpad-overlay" role="group" aria-label="第一人稱與鐵馬方向控制">
     <div class="dpad-row">
-      <button class="dpad-btn" data-dir="forward" title="前進 (W/↑)">▲</button>
+      <button class="dpad-btn" data-dir="forward" title="前進 (W/↑)" aria-label="前進">▲</button>
     </div>
     <div class="dpad-row">
-      <button class="dpad-btn" data-dir="left" title="左轉 (A/←)">◀</button>
-      <button class="dpad-btn" data-dir="backward" title="後退 (S/↓)">▼</button>
-      <button class="dpad-btn" data-dir="right" title="右轉 (D/→)">▶</button>
+      <button class="dpad-btn" data-dir="left" title="左轉 (A/←)" aria-label="向左轉">◀</button>
+      <button class="dpad-btn" data-dir="backward" title="後退 (S/↓)" aria-label="後退">▼</button>
+      <button class="dpad-btn" data-dir="right" title="右轉 (D/→)" aria-label="向右轉">▶</button>
     </div>
-    <div class="dpad-hint" id="dpad-hint">WASD / 方向鍵移動・拖曳環視</div>
+    <div class="dpad-hint" id="dpad-hint">WASD／方向鍵移動・拖曳環視（手機單指旋轉／雙指縮放）</div>
   </div>
 
   <!-- Mini-Map Bottom Right -->
@@ -174,30 +205,53 @@
       <span>🧭 校園平面迷你圖（點擊傳送）</span>
       <span style="color:#38bdf8;">N ↑</span>
     </div>
-    <canvas id="minimap-canvas" width="220" height="140"></canvas>
+    <canvas id="minimap-canvas" width="220" height="140" tabindex="0" role="application" aria-label="校園平面迷你圖，點擊或按 Enter 鍵可移動視角"></canvas>
   </div>
 
   <!-- Bottom Mode & Quick-View Bar -->
   <div class="bottom-bar" role="toolbar" aria-label="視角與移動模式">
-    <button class="mode-btn active" data-mode="orbit">🦅 空拍鳥瞰</button>
-    <button class="mode-btn" data-mode="walk">🚶 第一人稱漫步</button>
-    <button class="mode-btn" data-mode="bike">🚲 愛心鐵馬騎行</button>
-    <button class="mode-btn" id="btn-auto-tour">🐾 自動散步</button>
-    <div class="bar-divider"></div>
-    <button class="mode-btn" data-view="overview">🗺️ 全校總覽</button>
-    <button class="mode-btn" data-view="east">🏛️ 東校區</button>
-    <button class="mode-btn" data-view="bridge">🌉 大學橋</button>
-    <button class="mode-btn" data-view="west">🌿 西校區生態池</button>
-    <button class="mode-btn" data-view="maker">💡 創夢工場</button>
+    <button class="mode-btn active" data-mode="orbit" aria-pressed="true" aria-label="切換至空拍鳥瞰模式">🦅 空拍鳥瞰</button>
+    <button class="mode-btn" data-mode="walk" aria-pressed="false" aria-label="切換至第一人稱漫步模式">🚶 第一人稱漫步</button>
+    <button class="mode-btn" data-mode="bike" aria-pressed="false" aria-label="切換至愛心鐵馬騎行模式">🚲 愛心鐵馬騎行</button>
+    <button class="mode-btn" id="btn-auto-tour" aria-pressed="false" aria-label="開始或停止 14 景點自動散步導覽">🐾 自動散步</button>
+    <div class="bar-divider" aria-hidden="true"></div>
+    <button class="mode-btn" data-view="overview" aria-label="移動至全校總覽視角">🗺️ 全校總覽</button>
+    <button class="mode-btn" data-view="east" aria-label="移動至東校區視角">🏛️ 東校區</button>
+    <button class="mode-btn" data-view="bridge" aria-label="移動至大學橋視角">🌉 大學橋</button>
+    <button class="mode-btn" data-view="west" aria-label="移動至西校區生態池視角">🌿 西校區生態池</button>
+    <button class="mode-btn" data-view="maker" aria-label="移動至創夢工場視角">💡 創夢工場</button>
   </div>
 
   <!-- Native HTML Dialog for Official Walking Map Reference -->
-  <dialog class="map-dialog" id="map-dialog">
+  <dialog class="map-dialog" id="map-dialog" aria-labelledby="map-dialog-title">
     <div style="display:flex;justify-content:space-between;align-items:center;">
-      <h3 style="font-size:16px;">🗺️ 國立高雄科技大學・第一校區散步地圖（官方參考原圖）</h3>
-      <button class="close-btn" id="btn-close-map-dialog" aria-label="關閉">×</button>
+      <h3 id="map-dialog-title" style="font-size:16px;">🗺️ 國立高雄科技大學・第一校區散步地圖（官方參考原圖）</h3>
+      <button class="close-btn" id="btn-close-map-dialog" aria-label="關閉散步地圖原圖視窗">×</button>
     </div>
     <img src="assets/maps/walking_map.jpg" alt="高雄科技大學第一校區散步地圖" />
+  </dialog>
+
+  <!-- Native HTML Dialog for Attribution, Open Data Licenses & Privacy -->
+  <dialog class="map-dialog" id="credits-dialog" aria-labelledby="credits-dialog-title" style="max-width:620px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h3 id="credits-dialog-title" style="font-size:16px;">ⓘ 資料來源授權、模擬說明與隱私聲明</h3>
+      <button class="close-btn" id="btn-close-credits" aria-label="關閉授權與隱私聲明視窗">×</button>
+    </div>
+    <div class="credits-body">
+      <h4>1. 開放資料與圖資授權</h4>
+      <ul>
+        <li><strong>OpenStreetMap 向量道路與地標</strong>：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>（採 ODbL 開放資料庫授權）。</li>
+        <li><strong>地形高程 (DEM)</strong>：Copernicus DEM / NASA SRTM（透過 Open-Meteo Elevation API 建置，並以 BlenderGIS <code>core.proj.utm</code> 轉換）。</li>
+        <li><strong>校方圖資與 3D 點雲</strong>：國立高雄科技大學（第一校區）1/1000 實測 DWG、航照正射影像與公共藝術光達掃描點雲（供校園導覽與教學展示使用，實際公開授權依校方規範）。</li>
+      </ul>
+      <h4>2. 模擬與靜態資料說明</h4>
+      <ul>
+        <li><strong>國道一號車流</strong>為 3D 視覺動態模擬，非即時高速公路路況。</li>
+        <li><strong>YouBike 2.0 與停車場</strong>標示為靜態站點位置，不含即時車位或剩餘車輛數。</li>
+      </ul>
+      <h4>3. 隱私權與安全性聲明</h4>
+      <p>本系統為 100% 純前端靜態網頁應用程式（所有 3D 函式庫皆本機託管，不含外部追蹤腳本或 API 金鑰），<strong>不蒐集任何個人資料、不紀錄亦不儲存使用者定位資訊</strong>；PWA Service Worker 僅快取公開的靜態地圖與程式資源以加速離線瀏覽。</p>
+    </div>
   </dialog>
 
   <!-- Core Scripts (100% Local & Zero-CORS) -->
@@ -205,14 +259,17 @@
   <script src="libs/OrbitControls.js"></script>
   <script src="libs/tween.umd.js"></script>
   <script src="data/nkust_campus_bundle.js"></script>
-  <script src="js/scene_builder.js?v=20261220e"></script>
-  <script src="js/app.js?v=20261217lod"></script>
+  <script src="js/scene_builder.js?v=20261221"></script>
+  <script src="js/app.js?v=20261221"></script>
   <script>
-    // Register PWA Service Worker & Offline Banner
+    // Register PWA Service Worker & Offline Banner (strictly hidden when online)
     (function () {
       const banner = document.getElementById("offline-banner");
       const syncOnline = () => {
-        if (banner) banner.classList.toggle("visible", !navigator.onLine);
+        if (!banner) return;
+        const offline = !navigator.onLine;
+        banner.hidden = !offline;
+        banner.classList.toggle("visible", offline);
       };
       window.addEventListener("online", syncOnline);
       window.addEventListener("offline", syncOnline);
