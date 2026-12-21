@@ -947,14 +947,12 @@
   };
   window.addEventListener("hashchange", handleDeepLink);
 
-  // Hide loading screen smoothly at 100%
-  setTimeout(() => {
-    setLoadProgress(100, "3D 校園場景載入完成！");
-    setTimeout(() => {
-      document.getElementById("loading-screen").classList.add("hidden");
-      handleDeepLink();
-    }, 150);
-  }, 320);
+  // Hide loading screen immediately once 3D scene & LOD 0 are ready
+  setLoadProgress(100, "3D 校園場景載入完成！");
+  requestAnimationFrame(() => {
+    document.getElementById("loading-screen").classList.add("hidden");
+    handleDeepLink();
+  });
 
   // 12. Main Render Loop
   const clock = new THREE.Clock();

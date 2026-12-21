@@ -173,7 +173,7 @@
         roof2k.anisotropy = isMobile ? 4 : 16;
         roof2k.minFilter = THREE.LinearMipmapLinearFilter;
         roof2k.magFilter = THREE.LinearFilter;
-      }, 350);
+      }, 950);
 
       this.terrainMatGreen = matGreen;
 
@@ -301,8 +301,12 @@
     updateLOD(camera) {
       if (!camera || !this.terrainTiles.length) return;
       const now = performance.now();
-      if (now - this.lastLodCheck < 240) return;
+      if (!this.lodInitTime) this.lodInitTime = now;
+      // Keep first 900ms strictly on LOD 0 (127KB) so initial render is instant & uncontested
+      if (now - this.lodInitTime < 900) return;
+      if (now - this.lastLodCheck < 280) return;
       this.lastLodCheck = now;
+      if (this.activeLodLoads === undefined) this.activeLodLoads = 0;
 
       this.projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       this.frustum.setFromProjectionMatrix(this.projScreenMatrix);
@@ -310,8 +314,8 @@
       const qMode = this.qualityMode || "auto";
       const allowLod1 = qMode !== "low";
       const allowLod2 = qMode === "auto" || qMode === "high";
-      const lod2Dist = qMode === "high" ? 720 : (this.isMobileDevice ? 320 : 480);
-      const lod1Dist = qMode === "high" ? 1300 : (this.isMobileDevice ? 680 : 960);
+      const lod2Dist = qMode === "high" ? 560 : (this.isMobileDevice ? 240 : 350);
+      const lod1Dist = qMode === "high" ? 1200 : (this.isMobileDevice ? 620 : 880);
       let maxActiveLod = 0;
       let lod2Loaded = 0;
 
@@ -323,29 +327,39 @@
         if (!this.frustum.intersectsObject(t.mesh)) continue;
         const dist = camera.position.distanceTo(t.center);
 
-        // Upgrade to LOD 2 (0.25m/px native 4x4 sub-tile) only when allowed, zoomed in & visible in frustum
-        if (allowLod2 && dist < lod2Dist && t.lod < 2 && t.loadingLod < 2) {
+        // Upgrade to LOD 2 (0.25m/px native 4x4 sub-tile) only when allowed, zoomed in, & <=2 concurrent downloads
+        if (allowLod2 && dist < lod2Dist && t.lod < 2 && t.loadingLod < 2 && this.activeLodLoads < 2) {
           t.loadingLod = 2;
+          this.activeLodLoads++;
           const url = `assets/maps/tiles_lod/lod2_${t.gx}_${t.gy}.jpg?v=20261217lod`;
-          const tex = this.lodLoader.load(url, (loaded) => {
-            t.lod = 2;
-            this.applyTileUVMode(t, 2);
-            t.satMat.map = loaded;
-            t.satMat.needsUpdate = true;
-            // Apply targeted canvas inpainting only on the exact sub-tiles overlapping bridge or B/R overhang
-            if ((t.gx === 1 || t.gx === 2) && t.gy === 2) {
-              this.inpaintHighwayOnTile(loaded.image, t.minX, t.minZ, t.subW, t.subD, t.satMat);
-            } else if ((t.gx === 2 || t.gx === 3) && (t.gy === 0 || t.gy === 1)) {
-              this.inpaintBuildingLeanOnTile(loaded.image, t.minX, t.minZ, t.subW, t.subD, t.satMat);
+          const tex = this.lodLoader.load(
+            url,
+            (loaded) => {
+              this.activeLodLoads = Math.max(0, this.activeLodLoads - 1);
+              t.lod = 2;
+              this.applyTileUVMode(t, 2);
+              t.satMat.map = loaded;
+              t.satMat.needsUpdate = true;
+              // Apply targeted canvas inpainting only on the exact sub-tiles overlapping bridge or B/R overhang
+              if ((t.gx === 1 || t.gx === 2) && t.gy === 2) {
+                this.inpaintHighwayOnTile(loaded.image, t.minX, t.minZ, t.subW, t.subD, t.satMat);
+              } else if ((t.gx === 2 || t.gx === 3) && (t.gy === 0 || t.gy === 1)) {
+                this.inpaintBuildingLeanOnTile(loaded.image, t.minX, t.minZ, t.subW, t.subD, t.satMat);
+              }
+            },
+            undefined,
+            () => {
+              this.activeLodLoads = Math.max(0, this.activeLodLoads - 1);
+              t.loadingLod = t.lod;
             }
-          });
+          );
           tex.encoding = THREE.sRGBEncoding;
           tex.anisotropy = this.isMobileDevice ? 4 : 16;
           tex.wrapS = THREE.ClampToEdgeWrapping;
           tex.wrapT = THREE.ClampToEdgeWrapping;
           tex.minFilter = THREE.LinearMipmapLinearFilter;
           tex.magFilter = THREE.LinearFilter;
-        } else if (allowLod1 && dist < lod1Dist && t.lod < 1 && t.loadingLod < 1) {
+        } else if (allowLod1 && dist < lod1Dist && t.lod < 1 && t.loadingLod < 1 && this.activeLodLoads < 2) {
           // Upgrade to LOD 1 (medium 2x2 tile, ~115KB shared across its 4 sub-tiles)
           t.loadingLod = 1;
           const k = `${t.tx}_${t.ty}`;
@@ -934,6 +948,18 @@
     }
 
     createWindowTexture(baseHex, isNight = false, isBrick = false) {
+      // Cache procedural facade textures by quantized color bucket (1,124 canvases -> ~15 cached textures!)
+      if (!this.windowTexCache) this.windowTexCache = {};
+      let normHex = (baseHex || "#cbd5e1").toLowerCase();
+      if (/^#[0-9a-f]{6}$/.test(normHex)) {
+        const qr = Math.min(240, Math.round(parseInt(normHex.slice(1, 3), 16) / 16) * 16);
+        const qg = Math.min(240, Math.round(parseInt(normHex.slice(3, 5), 16) / 16) * 16);
+        const qb = Math.min(240, Math.round(parseInt(normHex.slice(5, 7), 16) / 16) * 16);
+        normHex = `#${((1 << 24) + (qr << 16) + (qg << 8) + qb).toString(16).slice(1)}`;
+      }
+      const cacheKey = `${normHex}_${isNight ? 1 : 0}_${isBrick ? 1 : 0}`;
+      if (this.windowTexCache[cacheKey]) return this.windowTexCache[cacheKey];
+
       // 1 vertical tile = exactly 1 floor (3.8m), 1 horizontal tile = 1 structural window bay (4.5m)
       const W = 256;
       const H = 256;
@@ -1027,6 +1053,7 @@
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(1 / 4.5, 1 / 3.8);
+      this.windowTexCache[cacheKey] = tex;
       return tex;
     }
 
