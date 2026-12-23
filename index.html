@@ -47,21 +47,23 @@
         <p>NKUST First Campus — 東校區（燕巢大學路1號）✕ 大學橋 ✕ 西校區（楠梓卓越路2號）</p>
       </div>
       <div class="gis-badges">
-        <span class="badge">1/1000 DWG 實測</span>
+        <button class="badge badge-btn" id="badge-accuracy" title="點擊查看完整精度報告與資料基準面">1/1000 DWG 實測 ⓘ</button>
         <span class="badge teal" id="lod-status-pill">3D Tiles LOD 0 (極速預覽)</span>
         <span class="badge amber">DEM 11–28m</span>
       </div>
     </div>
 
     <div class="hud-top-right">
-      <div class="telemetry-pill" id="telemetry-pill" title="即時地理座標與海拔高程" aria-label="目前游標地理座標與海拔高程">
-        <span>座標 <strong id="tel-coord">22.7556°N, 120.3316°E</strong></span>
-        <span>高程 <strong id="tel-elev">18.5 m</strong></span>
+      <div class="telemetry-pill" id="telemetry-pill" title="即時雙座標（WGS84 五位小數 + TWD97 TM2 公分）與海拔高程" aria-label="目前游標 WGS84 與 TWD97 TM2 座標及海拔高程">
+        <span>WGS84 <strong id="tel-coord">22.75560°N, 120.33160°E</strong></span>
+        <span>TM2 <strong id="tel-tm2">E 181320.00, N 2517370.00</strong></span>
+        <span>海拔 <strong id="tel-elev">18.5 m</strong></span>
       </div>
       <button class="icon-btn" id="btn-lang" title="切換中文／英文介面" aria-label="切換中文與英文介面 Switch Language">🌐 EN</button>
-      <button class="icon-btn" id="btn-toggle-sidebar" title="收合／展開導覽面板" aria-label="收合或展開左側導覽面板" aria-expanded="true">☰ 導覽面板</button>
-      <button class="icon-btn" id="btn-open-map" title="檢視官方第一校區散步地圖原圖" aria-label="檢視官方第一校區散步地圖原圖">🗺️ 散步地圖</button>
-      <button class="icon-btn" id="btn-open-credits" title="資料來源、授權與隱私聲明" aria-label="開啟資料來源授權與隱私聲明">ⓘ 授權</button>
+      <button class="icon-btn" id="btn-toggle-sidebar" title="收合／展開導覽面板" aria-label="收合或展開左側導覽面板" aria-expanded="true">☰ 導覽</button>
+      <button class="icon-btn" id="btn-hide-hud" title="一鍵隱藏／顯示全部面板 (快捷鍵 H)" aria-label="一鍵隱藏或顯示全部介面面板" aria-pressed="false">👁️ 純淨</button>
+      <button class="icon-btn" id="btn-open-map" title="檢視官方第一校區散步地圖原圖" aria-label="檢視官方第一校區散步地圖原圖">🗺️ 地圖</button>
+      <button class="icon-btn" id="btn-open-credits" title="精度報告、資料來源授權與隱私聲明" aria-label="開啟精度報告與資料來源授權視窗">ⓘ 精度</button>
     </div>
   </header>
 
@@ -118,11 +120,35 @@
 
       <!-- Tab 4: BlenderGIS Layers & Lighting -->
       <section class="tab-panel" id="tab-gis">
-        <div class="zone-heading">☀️ 天候與日照模式</div>
+        <div class="zone-heading">📏 3D 專業量測工具 (TM2 / DEM)</div>
+        <div class="measure-btns" role="group" aria-label="3D 量測工具模式">
+          <button class="secondary-btn measure-btn" data-measure="distance" aria-pressed="false" aria-label="量測水平與 3D 斜距">📏 距離</button>
+          <button class="secondary-btn measure-btn" data-measure="area" aria-pressed="false" aria-label="量測多邊形水平投影面積">⬠ 面積</button>
+          <button class="secondary-btn measure-btn" data-measure="elevation" aria-pressed="false" aria-label="量測兩點高差與坡度">📐 高差</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;margin-top:4px;margin-bottom:6px;">
+          <button class="secondary-btn" id="btn-measure-undo" aria-label="復原上一個量測點">↩ 復原</button>
+          <button class="secondary-btn" id="btn-measure-clear" aria-label="清除全部量測點">🗑 清除</button>
+          <button class="secondary-btn" id="btn-measure-copy" aria-label="複製量測結果含座標與基準面">📋 複製</button>
+        </div>
+        <div class="route-summary" id="measure-result" style="display:none;margin-bottom:10px;"></div>
+
+        <div class="zone-heading">☀️ 天候與真實日照模擬</div>
         <div class="lighting-btns" role="group" aria-label="日照模式切換">
           <button class="secondary-btn lighting-btn active" data-light="day" aria-pressed="true" aria-label="日間模式">☀️ 日間</button>
           <button class="secondary-btn lighting-btn" data-light="sunset" aria-pressed="false" aria-label="落陽坡夕陽模式">🌇 夕陽</button>
           <button class="secondary-btn lighting-btn" data-light="night" aria-pressed="false" aria-label="夜間燈景模式">🌙 夜間</button>
+        </div>
+        <div class="slider-group" style="margin-top:6px;">
+          <label for="solar-date"><span>日期與時刻 (22.7556°N)</span><strong id="solar-time-val">10:30</strong></label>
+          <input type="date" id="solar-date" class="route-select" value="2026-06-21" aria-label="選擇日照模擬日期" style="margin-bottom:4px;padding:4px 6px;" />
+          <input type="range" id="solar-hour" min="6" max="18" step="0.25" value="10.5" aria-label="調整日照時刻 6 點至 18 點" />
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;margin-top:4px;">
+            <button class="secondary-btn solar-preset" data-date="2026-12-21" data-hour="12" style="font-size:11px;padding:3px;">冬至</button>
+            <button class="secondary-btn solar-preset" data-date="2026-03-20" data-hour="12" style="font-size:11px;padding:3px;">春分</button>
+            <button class="secondary-btn solar-preset" data-date="2026-06-21" data-hour="12" style="font-size:11px;padding:3px;">夏至</button>
+          </div>
+          <div id="solar-info" style="font-size:11px;color:#b8c7dc;margin-top:4px;">方位角 --°｜高度角 --°｜日出 --:-- 日落 --:--</div>
         </div>
 
         <div class="zone-heading">⚡ 畫質與無障礙顯示</div>
@@ -159,6 +185,8 @@
         <label class="layer-row"><span>🎨 14 處散步地圖公共藝術</span><input type="checkbox" id="lyr-art" checked /></label>
         <label class="layer-row"><span>🚗 國道一號模擬車流（視覺模擬）</span><input type="checkbox" id="lyr-traffic" checked /></label>
         <label class="layer-row"><span>🅿️ 停車場與 YouBike 2.0（靜態站點）</span><input type="checkbox" id="lyr-poi" checked /></label>
+        <label class="layer-row"><span>⊞ TWD97 TM2 座標參考格網</span><input type="checkbox" id="lyr-tm2-grid" checked /></label>
+        <label class="layer-row"><span>📊 效能監控 HUD (FPS / 三角面數)</span><input type="checkbox" id="lyr-perf-hud" /></label>
 
         <div style="margin-top:10px;padding:10px;border-radius:10px;background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.28);font-size:11.5px;line-height:1.55;color:#cbd5e1;">
           <strong>BlenderGIS 整合說明：</strong><br />
@@ -199,6 +227,22 @@
     <div class="dpad-hint" id="dpad-hint">WASD／方向鍵移動・拖曳環視（手機單指旋轉／雙指縮放）</div>
   </div>
 
+  <!-- Dynamic Compass (True North Reset) + Ground Scale Bar + Optional Perf HUD -->
+  <div class="gis-hud-bottom-left" id="gis-hud-bottom-left">
+    <button class="compass-widget" id="compass-widget" title="點擊重設為正北朝上" aria-label="動態指北針，點擊重設視角為正北朝上">
+      <div class="compass-ring" id="compass-ring">
+        <span class="compass-n">N</span>
+        <div class="compass-needle"></div>
+      </div>
+      <div class="compass-readout" id="compass-readout">方位 0°｜俯角 35°｜視高 220m</div>
+    </button>
+    <div class="scale-bar-widget" id="scale-bar-widget" aria-label="動態比例尺">
+      <div class="scale-bar-label" id="scale-bar-label">100 m（透視參考）</div>
+      <div class="scale-bar-line" id="scale-bar-line" style="width:90px;"></div>
+    </div>
+    <div class="perf-hud" id="perf-hud" hidden>FPS -- ｜ 三角面 -- ｜ LOD 0</div>
+  </div>
+
   <!-- Mini-Map Bottom Right -->
   <div class="minimap-box">
     <div class="minimap-header">
@@ -231,36 +275,47 @@
     <img src="assets/maps/walking_map.jpg" alt="高雄科技大學第一校區散步地圖" />
   </dialog>
 
-  <!-- Native HTML Dialog for Attribution, Open Data Licenses & Privacy -->
-  <dialog class="map-dialog" id="credits-dialog" aria-labelledby="credits-dialog-title" style="max-width:620px;">
+  <!-- Native HTML Dialog for Accuracy Report, Open Data Licenses & Privacy -->
+  <dialog class="map-dialog" id="credits-dialog" aria-labelledby="credits-dialog-title" style="max-width:760px;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-      <h3 id="credits-dialog-title" style="font-size:16px;">ⓘ 資料來源授權、模擬說明與隱私聲明</h3>
-      <button class="close-btn" id="btn-close-credits" aria-label="關閉授權與隱私聲明視窗">×</button>
+      <h3 id="credits-dialog-title" style="font-size:16px;">ⓘ 精度報告、資料基準面授權與隱私聲明</h3>
+      <button class="close-btn" id="btn-close-credits" aria-label="關閉精度報告與隱私聲明視窗">×</button>
     </div>
     <div class="credits-body">
-      <h4>1. 開放資料與圖資授權</h4>
+      <h4>1. 圖層精度與坐標基準報告表（可稽核揭露）</h4>
+      <table class="accuracy-table">
+        <thead>
+          <tr><th>圖層類別</th><th>來源與日期</th><th>解析度 / GSD</th><th>座標與高程基準</th><th>誤差 / 備註</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>1/1000 DWG 建築</strong></td><td>校方實測 DWG（2026 整合）</td><td>1/1000 向量</td><td>TWD97 TM2 (EPSG:3826)</td><td>量體依 93110h 實測；樓高 = 93110_T 層數 × 3.8m (±1.5m)</td></tr>
+          <tr><td><strong>航照正射影像</strong></td><td>校區航照正射圖 (NKFUST.jgw)</td><td>0.25 m/px (LOD2)</td><td>TWD97 TM2 → 區域平面</td><td>套合基準依 JGW 仿射參數；高樓屋頂已做透視位移校正</td></tr>
+          <tr><td><strong>地形高程 (DEM)</strong></td><td>Copernicus DEM / NASA SRTM</td><td>~30 m 網格內插</td><td>EGM96 / 近似 TWVD2001</td><td>校區高程 11–28 m，垂直誤差約 ±1.5–3 m（僅供導覽參考）</td></tr>
+          <tr><td><strong>道路與地標 (OSM)</strong></td><td><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></td><td>群眾測繪向量</td><td>WGS84 (EPSG:4326)</td><td>ODbL 授權；路網距離以 TWD97 TM2 平面計算</td></tr>
+          <tr><td><strong>公共藝術點雲</strong></td><td>校區實地光達／3DGS 掃描</td><td>1.8–4.8 cm 體素</td><td>局部掃描坐標對齊地標</td><td>「初芽」與「知識拼圖」已降採樣按需串流</td></tr>
+        </tbody>
+      </table>
+      <h4>2. 坐標轉換與精度宣稱原則</h4>
       <ul>
-        <li><strong>OpenStreetMap 向量道路與地標</strong>：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>（採 ODbL 開放資料庫授權）。</li>
-        <li><strong>地形高程 (DEM)</strong>：Copernicus DEM / NASA SRTM（透過 Open-Meteo Elevation API 建置，並以 BlenderGIS <code>core.proj.utm</code> 轉換）。</li>
-        <li><strong>校方圖資與 3D 點雲</strong>：國立高雄科技大學（第一校區）1/1000 實測 DWG、航照正射影像與公共藝術光達掃描點雲（供校園導覽與教學展示使用，實際公開授權依校方規範）。</li>
-      </ul>
-      <h4>2. 模擬與靜態資料說明</h4>
-      <ul>
-        <li><strong>國道一號車流</strong>為 3D 視覺動態模擬，非即時高速公路路況。</li>
-        <li><strong>YouBike 2.0 與停車場</strong>標示為靜態站點位置，不含即時車位或剩餘車輛數。</li>
+        <li>水平雙坐標並行：<strong>WGS84（統一顯示至小數 5 位，約 1.1 m）</strong>與 <strong>TWD97 TM2（EPSG:3826，中央子午線 121°E，顯示至公分）</strong>。</li>
+        <li><strong>國道一號車流</strong>為視覺動態模擬；<strong>YouBike 2.0 與停車場</strong>為靜態站點位置（非即時車位）。</li>
       </ul>
       <h4>3. 隱私權與安全性聲明</h4>
-      <p>本系統為 100% 純前端靜態網頁應用程式（所有 3D 函式庫皆本機託管，不含外部追蹤腳本或 API 金鑰），<strong>不蒐集任何個人資料、不紀錄亦不儲存使用者定位資訊</strong>；PWA Service Worker 僅快取公開的靜態地圖與程式資源以加速離線瀏覽。</p>
+      <p>本系統為 100% 純前端靜態網頁（全數函式庫本機託管，無外部追蹤器或 API 金鑰），<strong>不蒐集個人資料、不儲存使用者定位資訊</strong>。</p>
     </div>
   </dialog>
+
+  <!-- Floating Restore HUD Button (shown when HUD is hidden) -->
+  <button class="restore-hud-btn" id="btn-restore-hud" aria-label="恢復顯示全部介面面板">👁️ 顯示面板 (H)</button>
 
   <!-- Core Scripts (100% Local & Zero-CORS) -->
   <script src="libs/three.min.js"></script>
   <script src="libs/OrbitControls.js"></script>
   <script src="libs/tween.umd.js"></script>
-  <script src="data/nkust_campus_bundle.js"></script>
-  <script src="js/scene_builder.js?v=20261221fast"></script>
-  <script src="js/app.js?v=20261221fast"></script>
+  <script src="data/nkust_campus_bundle.js?v=20261223"></script>
+  <script src="js/gis_tools.js?v=20261223"></script>
+  <script src="js/scene_builder.js?v=20261223"></script>
+  <script src="js/app.js?v=20261223"></script>
   <script>
     // Register PWA Service Worker & Offline Banner (strictly hidden when online)
     (function () {

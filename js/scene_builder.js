@@ -271,6 +271,7 @@
       grid.position.set(170, -0.3, 12.5);
       grid.material.opacity = 0.12;
       grid.material.transparent = true;
+      this.tm2Grid = grid;
       this.groups.terrain.add(grid);
     }
 

@@ -546,6 +546,29 @@ def main():
             "from_dwg": True,
         })
 
+    # Aggregate total footprint area across all DWG wings per named building (fixes single-wing 258m² misreporting)
+    area_by_name = {}
+    wings_by_name = {}
+    for b in dwg_buildings:
+        nm = b.get("name")
+        if not nm or b.get("code") in ("設施", "周邊"):
+            continue
+        a = poly_area(b.get("polygon") or [])
+        for h in b.get("holes") or []:
+            a = max(0.0, a - poly_area(h))
+        area_by_name[nm] = area_by_name.get(nm, 0.0) + a
+        wings_by_name[nm] = wings_by_name.get(nm, 0) + 1
+
+    for b in dwg_buildings:
+        nm = b.get("name")
+        if nm in area_by_name:
+            tot_a = int(round(area_by_name[nm]))
+            w_cnt = wings_by_name[nm]
+            b["footprint_area_m2"] = tot_a
+            b["height_source"] = "DWG 93110_T 實測樓層 × 3.8m" if b.get("dwg_floors") else "OSM / 航照推估"
+            base_desc = b.get("desc", "").split("（已套用")[0]
+            b["desc"] = f"{base_desc}（基地投影總面積約 {tot_a:,} m²，含 {w_cnt} 處量體；高度來源：{b['height_source']}）"
+
     bundle["buildings"] = dwg_buildings
     bundle["dwg_lines"] = dwg_lines
 
