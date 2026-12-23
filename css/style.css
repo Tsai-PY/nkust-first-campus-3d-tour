@@ -152,20 +152,22 @@ input, textarea, select {
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .telemetry-pill {
-  padding: 8px 14px;
+  padding: 5px 10px;
   background: var(--bg-glass);
   backdrop-filter: blur(14px);
   border: 1px solid var(--border-glass);
-  border-radius: var(--radius-md);
-  font-size: 12px;
+  border-radius: 9px;
+  font-size: 11px;
   color: var(--text-secondary);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -181,13 +183,16 @@ input, textarea, select {
   background: var(--bg-glass);
   color: var(--text-primary);
   backdrop-filter: blur(12px);
-  padding: 9px 13px;
-  border-radius: var(--radius-md);
-  font-size: 13px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  font-size: 11px;
   font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   transition: all 0.18s ease;
 }
 
