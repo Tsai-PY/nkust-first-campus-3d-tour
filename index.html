@@ -184,7 +184,6 @@
         <label class="layer-row"><span>🎨 14 處散步地圖公共藝術</span><input type="checkbox" id="lyr-art" checked /></label>
         <label class="layer-row"><span>🚗 國道一號模擬車流（視覺模擬）</span><input type="checkbox" id="lyr-traffic" checked /></label>
         <label class="layer-row"><span>🅿️ 停車場與 YouBike 2.0（靜態站點）</span><input type="checkbox" id="lyr-poi" checked /></label>
-        <label class="layer-row"><span>🌳 3D 實例化樹冠 (Meta/WRI 2026)</span><input type="checkbox" id="lyr-trees" checked /></label>
         <label class="layer-row"><span>〰️ 地政司 2024 官方等高線 (20m DTM)</span><input type="checkbox" id="lyr-contours" /></label>
         <label class="layer-row"><span>⊞ TWD97 TM2 座標參考格網</span><input type="checkbox" id="lyr-tm2-grid" checked /></label>
         <label class="layer-row"><span>📊 效能監控 HUD (FPS / 三角面數)</span><input type="checkbox" id="lyr-perf-hud" /></label>
@@ -292,7 +291,6 @@
           <tr><td><strong>1/1000 DWG 建築</strong></td><td>校方實測 DWG（2026 整合）</td><td>1/1000 向量</td><td>TWD97 TM2 (EPSG:3826)</td><td>量體依 93110h 實測；樓高 = 93110_T 層數 × 3.8m (±1.5m)</td></tr>
           <tr><td><strong>航照正射影像</strong></td><td>校區航照正射圖 (NKFUST.jgw)</td><td>0.25 m/px (LOD2)</td><td>TWD97 TM2 → 區域平面</td><td>套合基準依 JGW 仿射參數；高樓屋頂已做透視位移校正</td></tr>
           <tr><td><strong>地形高程 (DTM/DEM)</strong></td><td>地政司 Taiwan DTM 2024＋Copernicus DEM</td><td>20 m 官方等高線</td><td>TWVD2001 / EGM96</td><td>整合地政司 2024 20m 等高線（66 條），校區高程 10–28 m</td></tr>
-          <tr><td><strong>3D 實例化樹木</strong></td><td>Meta &amp; WRI Global Canopy Height v2 2026</td><td>依樹高分級 4 階</td><td>Overture 2026 (CC BY 4.0)</td><td>共 4,742 株實例化樹冠（僅 2 Draw Calls），已過濾建物／道路／球場</td></tr>
           <tr><td><strong>道路與地標 (OSM)</strong></td><td><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></td><td>群眾測繪向量</td><td>WGS84 (EPSG:4326)</td><td>ODbL 授權；路網距離以 TWD97 TM2 平面計算</td></tr>
           <tr><td><strong>公共藝術點雲</strong></td><td>校區實地光達／3DGS 掃描</td><td>1.8–4.8 cm 體素</td><td>局部掃描坐標對齊地標</td><td>「初芽」與「知識拼圖」已降採樣按需串流</td></tr>
         </tbody>
@@ -315,10 +313,10 @@
   <script src="libs/OrbitControls.js"></script>
   <script src="libs/tween.umd.js"></script>
   <script src="data/nkust_campus_bundle.js?v=20261223"></script>
-  <script src="data/tpx_trees_contours.js?v=20261225"></script>
+  <script src="data/tpx_trees_contours.js?v=20261225b"></script>
   <script src="js/gis_tools.js?v=20261223"></script>
-  <script src="js/scene_builder.js?v=20261225"></script>
-  <script src="js/app.js?v=20261225"></script>
+  <script src="js/scene_builder.js?v=20261225b"></script>
+  <script src="js/app.js?v=20261225b"></script>
   <script>
     // Register PWA Service Worker & Offline Banner (strictly hidden when online)
     (function () {

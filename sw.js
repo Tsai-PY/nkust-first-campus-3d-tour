@@ -1,5 +1,5 @@
 // NKUST First Campus 3D Tour — Service Worker (App Shell + Progressive LOD Tile Cache)
-const CACHE_NAME = "nkust-3d-pwa-v20261225";
+const CACHE_NAME = "nkust-3d-pwa-v20261225b";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -9,10 +9,10 @@ const APP_SHELL = [
   "./libs/OrbitControls.js",
   "./libs/tween.umd.js",
   "./data/nkust_campus_bundle.js?v=20261223",
-  "./data/tpx_trees_contours.js?v=20261225",
+  "./data/tpx_trees_contours.js?v=20261225b",
   "./js/gis_tools.js?v=20261223",
-  "./js/scene_builder.js?v=20261225",
-  "./js/app.js?v=20261225",
+  "./js/scene_builder.js?v=20261225b",
+  "./js/app.js?v=20261225b",
   "./assets/icons/icon-180.png",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
