@@ -974,6 +974,12 @@
   document.getElementById("lyr-tm2-grid")?.addEventListener("change", (e) => {
     if (builder.tm2Grid) builder.tm2Grid.visible = e.target.checked;
   });
+  document.getElementById("lyr-trees")?.addEventListener("change", (e) => {
+    if (builder.groups.trees) builder.groups.trees.visible = e.target.checked;
+  });
+  document.getElementById("lyr-contours")?.addEventListener("change", (e) => {
+    if (builder.groups.contours) builder.groups.contours.visible = e.target.checked;
+  });
   const perfHudEl = document.getElementById("perf-hud");
   document.getElementById("lyr-perf-hud")?.addEventListener("change", (e) => {
     if (perfHudEl) perfHudEl.hidden = !e.target.checked;

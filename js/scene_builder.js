@@ -27,6 +27,7 @@
         traffic: new THREE.Group(),
         route: new THREE.Group(),
         dwgCad: new THREE.Group(),
+        contours: new THREE.Group(),
       };
 
       Object.values(this.groups).forEach((g) => this.scene.add(g));
@@ -93,6 +94,7 @@
       this.buildWalkingLandmarksAndArt();
       this.buildGatesAndPOIs();
       this.buildTrees();
+      this.buildContours();
       this.buildHighwayTraffic();
       this.buildDwgCadOverlay();
     }
@@ -1767,8 +1769,78 @@
       });
     }
 
+    /** Render 4,742 real Meta/WRI Global Canopy Height v2 2026 trees via 2-draw-call THREE.InstancedMesh */
     buildTrees() {
-      // 3D tree models removed per user request (real campus vegetation is shown via Google Satellite imagery)
+      const tpx = window.NKUST_TPX_DATA;
+      if (!tpx || !Array.isArray(tpx.trees) || !tpx.trees.length) return;
+      const trees = tpx.trees;
+      const count = trees.length;
+
+      const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 1.0, 5);
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.92 });
+      const crownGeo = new THREE.DodecahedronGeometry(1.0, 1);
+      const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.02 });
+
+      const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
+      const crownMesh = new THREE.InstancedMesh(crownGeo, crownMat, count);
+
+      const dummy = new THREE.Object3D();
+      const color = new THREE.Color();
+      const palette = [0x2d6a4f, 0x3b7a57, 0x40916c, 0x4d7c4f, 0x386641];
+      const heightByClass = [5.2, 5.2, 7.6, 10.4, 12.8];
+
+      for (let i = 0; i < count; i++) {
+        const [x, z, cls] = trees[i];
+        const y = this.getTerrainY(x, z);
+        const h = heightByClass[cls] || 7.2;
+        const trunkH = h * 0.42;
+        const crownR = h * 0.34;
+
+        // Trunk instance
+        dummy.position.set(x, y + trunkH * 0.5, z);
+        dummy.rotation.set(0, (i * 1.618) % (Math.PI * 2), 0);
+        dummy.scale.set(1, trunkH, 1);
+        dummy.updateMatrix();
+        trunkMesh.setMatrixAt(i, dummy.matrix);
+
+        // Crown instance
+        dummy.position.set(x, y + trunkH + crownR * 0.72, z);
+        dummy.scale.set(crownR * 1.08, crownR * 0.92, crownR * 1.08);
+        dummy.updateMatrix();
+        crownMesh.setMatrixAt(i, dummy.matrix);
+
+        color.setHex(palette[i % palette.length]);
+        crownMesh.setColorAt(i, color);
+      }
+
+      trunkMesh.instanceMatrix.needsUpdate = true;
+      crownMesh.instanceMatrix.needsUpdate = true;
+      if (crownMesh.instanceColor) crownMesh.instanceColor.needsUpdate = true;
+      this.groups.trees.add(trunkMesh, crownMesh);
+    }
+
+    /** Render official Taiwan MOI 20m DTM 2024 (地政司 Taiwan DTM 2024, TWVD2001) 3D contour lines */
+    buildContours() {
+      const tpx = window.NKUST_TPX_DATA;
+      if (!tpx || !Array.isArray(tpx.contours) || !tpx.contours.length) return;
+      const positions = [];
+      tpx.contours.forEach((c) => {
+        const pts = c.pts || [];
+        for (let i = 0; i < pts.length - 1; i++) {
+          const [x0, z0] = pts[i];
+          const [x1, z1] = pts[i + 1];
+          positions.push(
+            x0, this.getTerrainY(x0, z0) + 0.85, z0,
+            x1, this.getTerrainY(x1, z1) + 0.85, z1
+          );
+        }
+      });
+      if (!positions.length) return;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      const mat = new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.78 });
+      this.groups.contours.add(new THREE.LineSegments(geo, mat));
+      this.groups.contours.visible = false; // Toggleable in GIS Layers tab
     }
 
     buildHighwayTraffic() {
