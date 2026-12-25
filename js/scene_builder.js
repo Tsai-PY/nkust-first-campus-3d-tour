@@ -1452,13 +1452,16 @@
       const pondZ = 238.0;
       const pondY = this.getTerrainY(pondX, pondZ) + 0.48;
 
-      // ① 木棧道 (Curved Wooden Boardwalk following exact aerial photo / OSM 604483113 curve + weathered gray-brown wood color)
+      // ① 木棧道 (Exact 0.25m aerial boardwalk curve landing firmly on solid shore at both NE & SW ends)
       const bwCtrlPts = [
-        [46.38, 236.2],
-        [30.87, 253.63],
-        [24.26, 264.04],
-        [6.63, 276.64],
-        [-4.52, 283.82],
+        [53.5, 229.5],  // NE shore landfall (solid land)
+        [46.5, 239.0],
+        [39.0, 249.0],  // NE viewing balcony
+        [30.0, 259.5],  // smooth mid-lake curve
+        [20.0, 268.5],
+        [10.0, 275.0],  // SW viewing balcony
+        [0.0, 281.5],
+        [-10.5, 288.5], // SW plaza landfall (solid land)
       ];
       const bwCurve = new THREE.CatmullRomCurve3(
         bwCtrlPts.map(([x, z], idx) => {
@@ -1525,12 +1528,11 @@
         bwGroup.add(rail);
       });
 
-      // Two small viewing bump-out balconies matching the aerial photo
-      [0.24, 0.68].forEach((bt, idx) => {
+      // Two small viewing bump-out balconies matching exact aerial positions (NE->SE side, SW->NW side)
+      [{ bt: 0.28, side: -1 }, { bt: 0.72, side: 1 }].forEach(({ bt, side }) => {
         const bp = bwCurve.getPointAt(bt);
         const btan = bwCurve.getTangentAt(bt).normalize();
         const bright = new THREE.Vector3(-btan.z, 0, btan.x).normalize();
-        const side = idx === 0 ? 1 : -1;
         const deckOut = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.24, 3.4), bwWoodMat);
         deckOut.position.set(bp.x + bright.x * 2.0 * side, bp.y, bp.z + bright.z * 2.0 * side);
         deckOut.rotation.y = Math.atan2(btan.x, btan.z);
