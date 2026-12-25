@@ -22,6 +22,8 @@
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -264,6 +266,7 @@
       hemiLight.intensity = 0.35;
       builder.setNightTextures(true);
     }
+    renderer.shadowMap.needsUpdate = true;
   }
 
   // 7. Dijkstra Campus Shortest-Path Routing
@@ -1000,6 +1003,7 @@
     sunLight.intensity = sol.altitudeDeg <= 0 ? 0.35 : isLow ? 1.3 : 1.15;
     scene.background.setHex(sol.altitudeDeg <= 0 ? 0x0f172a : isLow ? 0xfb923c : 0x87ceeb);
     builder.setNightTextures(sol.altitudeDeg <= 0);
+    renderer.shadowMap.needsUpdate = true;
     if (solarInfoEl) {
       solarInfoEl.textContent = `方位角 ${sol.azimuthDeg.toFixed(1)}°｜高度角 ${sol.altitudeDeg.toFixed(1)}°｜日出 ${sol.sunrise} 日落 ${sol.sunset}`;
     }
